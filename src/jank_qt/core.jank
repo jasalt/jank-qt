@@ -7,7 +7,6 @@
   (:include "jank_qt/kernel.hpp" "unistd.h"))
 
 (def ^:dynamic *gui-timeout-ms* 5000)
-(defonce on-error (atom nil))
 (defonce ^:private class-cache (atom {}))
 (defonce ^:private live-handlers (atom {}))
 (defonce ^:private pending (atom {}))
@@ -24,7 +23,7 @@
                 (:context ctx))]
     (println (str "jank-qt: " where " threw: " (or (ex-message e) (pr-str e))
                   " " (pr-str (ex-data e))))))
-(reset! on-error print-error)
+(defonce on-error (atom print-error))
 
 (defn- await [p]
   (let [deadline (+ (#'clojure.core/current-time) (* *gui-timeout-ms* 1000000.0))]
