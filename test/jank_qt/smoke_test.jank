@@ -108,6 +108,10 @@
                 (cpp/jqt_test.click (cpp/cast cpp/long button))
                 (check "error isolation" "boom" (ffirst @errors))
                 (check "error context" [button :clicked] ((juxt :id :signal) (second (first @errors)))))
+           #(do (reset! qt/on-error (fn [_ _] (throw (ex-info "bad reporter" {}))))
+                (cpp/jqt_test.click (cpp/cast cpp/long button))
+                (check "on-error throwing is isolated" true (qt/running?))
+                (reset! qt/on-error (fn [e ctx] (swap! errors conj [(ex-message e) ctx]))))
            #(let [r (qt/make :QPushButton {} (:w @state))]
               (qt/on! r :clicked (fn []))
               (qt/destroy! r)
@@ -134,7 +138,7 @@
               :wait)]
           ran)))
      {:on-error :print})
-    (check "all steps ran" 23 @ran))
+    (check "all steps ran" 24 @ran))
   (let [e (try (qt/run! (fn []
                           (let [b (qt/make :QPushButton {})]
                             (qt/on! b :clicked (fn [] (throw (ex-info "strict" {}))))

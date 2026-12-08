@@ -85,12 +85,17 @@
   nil)
 
 (defn callback-error! [value kind message ctx id]
-  (when-not (= :quit @callback-mode)
-    (@on-error (if (= "value" kind) value (ex-info message {:kind (keyword kind)}))
-               (if (pos? id)
-                 {:kind (keyword kind) :id id :signal (keyword (c/kebab ctx))}
-                 {:kind (keyword kind) :context ctx}))
-    true))
+  (if (= :quit @callback-mode)
+    nil
+    (let [e (if (= "value" kind) value (ex-info message {:kind (keyword kind)}))
+          context (if (pos? id)
+                    {:kind (keyword kind) :id id :signal (keyword (c/kebab ctx))}
+                    {:kind (keyword kind) :context ctx})]
+      (try (@on-error e context)
+           (catch cpp/jank.runtime.object_ref bad
+             (println (str "jank-qt: on-error itself threw: "
+                          (or (ex-message bad) (pr-str bad)) "; continuing"))))
+      true)))
 
 (defn- prepare! [opts]
   (reset! callback-mode (or (:on-error opts) :print))
