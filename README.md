@@ -6,11 +6,16 @@ The C++ interop and error/lifecycle patterns are adapted from **glimmer-qt** (MI
 
 ## 30-second start
 
-Requirements: jank, Qt 6 Widgets development files, `pkg-config`, a C++ toolchain, and (for a Nix jank on a non-Nix host) `patchelf`.
+The recommended setup uses [devenv](https://devenv.sh) with a [jank](https://github.com/jank-lang/jank) checkout at `../jank`. It provides jank, Qt 6, a C++ toolchain, and `pkg-config` from one pinned nixpkgs revision:
 
 ```sh
-./dev
+devenv shell
+dev
+# Or, without entering an interactive shell:
+devenv shell -- dev
 ```
+
+For a manual setup, install jank, Qt 6 Widgets development files, `pkg-config`, a C++ toolchain, and (for a Nix jank on a non-Nix host) `patchelf`, then run `./dev`. Run all headless tests with `devenv shell -- test` or `./run-tests`.
 
 `./dev` starts the counter in JIT mode with nREPL on a background thread. Connect your editor to the port printed by jank, open `examples/jank_qt/repl_tour.jank`, and evaluate its `(comment ...)` forms in order. With an already running app, skip `qt/start!`.
 
@@ -24,7 +29,6 @@ Build/run the standalone counter with `./run counter`. AOT nREPL is not availabl
 (qt/set! label :text "Updated from the REPL")
 ```
 
-Run all headless tests with `./run-tests` (or set `QT_QPA_PLATFORM` yourself).
 
 ## API
 

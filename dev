@@ -3,10 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 JANK=${JANK:-jank}
-if [[ $(readlink -f "$(command -v "$JANK")") == /nix/store/* && ! -x target/jank-sys/bin/jank ]]; then
+if [[ -z ${JQT_NIX_ENV:-} && $(readlink -f "$(command -v "$JANK")") == /nix/store/* && ! -x target/jank-sys/bin/jank ]]; then
   ./build.sh counter >/dev/null
   [[ -x target/jank-sys/bin/jank ]] && JANK=$PWD/target/jank-sys/bin/jank
-elif [[ -x target/jank-sys/bin/jank ]]; then
+elif [[ -z ${JQT_NIX_ENV:-} && -x target/jank-sys/bin/jank ]]; then
   JANK=$PWD/target/jank-sys/bin/jank
 fi
 flags=()
@@ -16,5 +16,7 @@ for f in $(pkg-config --cflags --libs Qt6Widgets); do
     -l*) flags+=("$f") ;;
   esac
 done
-exec "$JANK" "${flags[@]}" -I src -L /usr/lib64 --module-path src:examples:test \
+lib_flags=()
+[[ -n ${JQT_NIX_ENV:-} ]] || lib_flags=(-L /usr/lib64)
+exec "$JANK" "${flags[@]}" -I src "${lib_flags[@]}" --module-path src:examples:test \
   run-main jank-qt.dev-counter

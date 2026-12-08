@@ -12,9 +12,9 @@ for f in $(pkg-config --cflags --libs Qt6Widgets); do
     -l*) flags+=("$f") ;;
   esac
 done
-# Nix jank needs the host loader and glibc when loading/linking system Qt.
+# Outside devenv, Nix jank needs the host loader/glibc to use system Qt.
 jank_real=$(readlink -f "$(command -v "$JANK")")
-if [[ $jank_real == /nix/store/* ]]; then
+if [[ -z ${JQT_NIX_ENV:-} && $jank_real == /nix/store/* ]]; then
   nix_bin=$(dirname "$jank_real")
   sys=$PWD/target/jank-sys
   if [[ ! -x $sys/bin/.jank-wrapped || $sys/bin/.jank-wrapped -ot $nix_bin/.jank-wrapped ]]; then
@@ -34,6 +34,8 @@ fi
 if [[ -d target/_cache && -n $(find src -name '*.hpp' -newer target/_cache) ]]; then
   rm -rf target/_cache
 fi
-"$JANK" -O"$OPT" "${flags[@]}" -I src -L /usr/lib64 \
+lib_flags=()
+[[ -n ${JQT_NIX_ENV:-} ]] || lib_flags=(-L /usr/lib64)
+"$JANK" -O"$OPT" "${flags[@]}" -I src "${lib_flags[@]}" \
   --module-path "src:examples:test" compile "jank-qt.$name" --name "$name"
 echo "built target/$name"
