@@ -352,8 +352,8 @@ namespace jqt
   inline bool layout_add(long long parent, long long child, int stretch, int row, int col)
   {
     auto *l{ widget(parent)->layout() };
-    auto *w{ widget(child) };
-    if(!l) return false;
+    auto *w{ qobject_cast<QWidget *>(object(child)) };
+    if(!l || !w) return false;
     if(auto *g{ qobject_cast<QGridLayout *>(l) }) g->addWidget(w, row, col);
     else if(auto *b{ qobject_cast<QBoxLayout *>(l) }) b->addWidget(w, stretch);
     else return false;

@@ -250,7 +250,8 @@
            (try
              (when-let [layout (:layout props)] (cpp/jqt.set_layout id (name layout)))
              (set! id (dissoc props :layout))
-             (when (and parent (not (zero? parent))) (add! parent id))
+             ;; Into the parent's layout when it has one; timers and bare parents are fine.
+             (when (and parent (pos? parent)) (cpp/jqt.layout_add parent id 0 0 0))
              id
              (catch cpp/jank.runtime.object_ref e (cpp/jqt.destroy id) (throw e)))))))
 
