@@ -1,0 +1,85 @@
+(ns jank-qt.dbus-monitor
+  "Live session-bus signals. Redefine format-event or receive! without reconnecting."
+  (:require [jank-qt.core :as qt]
+            [clojure.string :as str])
+  (:include "jank_qt/dbus.hpp"))
+
+(defonce events (atom []))
+(defonce controls (atom nil))
+(defonce paused? (atom false))
+(defonce query (atom ""))
+(defonce received (atom 0))
+(def history-limit 300)
+(defonce interfaces (atom ["org.freedesktop.DBus" "org.freedesktop.DBus.Properties"
+                           "org.freedesktop.Notifications" "org.jankqt.Demo"]))
+(defonce connection-status (atom "Not subscribed"))
+
+(defn format-event [{:keys [time sender path interface member args]}]
+  (str time "  " interface "." member "\n  " sender " " path "  " (pr-str args)))
+
+(defn visible-events []
+  (filter #(str/includes? (str/lower-case (format-event %)) (str/lower-case @query)) @events))
+
+(defn render! []
+  (when-let [{:keys [output status]} @controls]
+    (qt/gui (fn []
+      (when (qt/alive? output)
+        (let [visible (vec (visible-events))]
+          (qt/set! output :plain-text (str/join "\n" (map format-event visible)))
+          (qt/set! status :text (str @connection-status " | Received: " @received " | Retained: " (count @events)
+                                     " | Visible: " (count visible)
+                                     (when @paused? " | Paused (dropping signals)")))))))))
+
+(defn receive! [[time sender path interface member args]]
+  (when-not @paused?
+    (swap! received inc)
+    (swap! events (fn [xs] (vec (take-last history-limit
+                           (conj xs {:time time :sender sender :path path
+                                     :interface interface :member member :args args})))))
+    (render!)))
+
+(defn filter-changed! [text] (reset! query text) (render!))
+(defn pause-changed! [checked] (reset! paused? checked) (render!))
+(defn clear! [] (reset! events []) (reset! received 0) (render!))
+(defn stop! []
+  (qt/gui #(cpp/jqt_bus.stop))
+  (reset! connection-status "Stopped")
+  (render!))
+(defn start! []
+  (try
+    (qt/gui #(cpp/jqt_bus.start (str/join " " @interfaces)))
+    (reset! connection-status (str "Subscribed: " (str/join ", " @interfaces)))
+    (render!)
+    (catch cpp/jank.runtime.object_ref e
+      (reset! connection-status (str "ERROR: " (ex-message e))) (render!) (throw e))
+    (catch cpp/std.exception e
+      (reset! connection-status (str "ERROR: " (cpp/.what e))) (render!) (throw e))))
+(defn ping! [] (qt/gui #(cpp/jqt_bus.ping)))
+
+(defn ui []
+  (qt/gui
+    (fn []
+      (if (and @controls (qt/alive? (:window @controls)))
+        (do (qt/show! (:window @controls)) (:window @controls))
+        (let [w (qt/make :QWidget {:layout :vbox :window-title "D-Bus Signal Workbench"
+                                  :size {:width 1000 :height 650}})
+              row (qt/make :QWidget {:layout :hbox} w)
+              search (qt/make :QLineEdit {:object-name "filter" :placeholder-text "Filter signals..."
+                                         :text @query} row)
+              pause (qt/make :QCheckBox {:text "Pause" :checked @paused?} row)
+              clear (qt/make :QPushButton {:text "Clear"} row)
+              ping (qt/make :QPushButton {:text "Send demo signal"} row)
+              output (qt/make :QPlainTextEdit {:object-name "signals" :read-only true} w)
+              status (qt/make :QLabel {:object-name "status"} w)]
+          (reset! controls {:window w :output output :status status})
+          (qt/on! search :text-changed #'filter-changed!)
+          (qt/on! pause :toggled #'pause-changed!)
+          (qt/on! clear :clicked #'clear!)
+          (qt/on! ping :clicked #'ping!)
+          (render!)
+          (qt/show! w)
+          w)))))
+
+(defn -main [& _]
+  (try (qt/run! (fn [] (ui) (start!)) {:nrepl? true})
+       (finally (stop!))))

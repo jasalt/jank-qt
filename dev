@@ -3,14 +3,19 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 JANK=${JANK:-jank}
+name=${1:-counter}
+case "$name" in counter|dbus-monitor) ;; *) echo 'usage: ./dev [counter|dbus-monitor]' >&2; exit 1 ;; esac
 if [[ -z ${JQT_NIX_ENV:-} && $(readlink -f "$(command -v "$JANK")") == /nix/store/* && ! -x target/jank-sys/bin/jank ]]; then
   ./build.sh counter >/dev/null
   [[ -x target/jank-sys/bin/jank ]] && JANK=$PWD/target/jank-sys/bin/jank
 elif [[ -z ${JQT_NIX_ENV:-} && -x target/jank-sys/bin/jank ]]; then
   JANK=$PWD/target/jank-sys/bin/jank
 fi
+qt_modules=(Qt6Widgets)
+extra_includes=()
+[[ $name != dbus-monitor ]] || source ./dbus-flags.sh
 flags=()
-for f in $(pkg-config --cflags --libs Qt6Widgets); do
+for f in $(pkg-config --cflags --libs "${qt_modules[@]}"); do
   case $f in
     -I*|-D*|-L*) flags+=("${f:0:2}" "${f:2}") ;;
     -l*) flags+=("$f") ;;
@@ -18,5 +23,5 @@ for f in $(pkg-config --cflags --libs Qt6Widgets); do
 done
 lib_flags=()
 [[ -n ${JQT_NIX_ENV:-} ]] || lib_flags=(-L /usr/lib64)
-exec "$JANK" "${flags[@]}" -I src "${lib_flags[@]}" --module-path src:examples:test \
-  run-main jank-qt.dev-counter
+exec "$JANK" "${flags[@]}" -I src "${extra_includes[@]}" "${lib_flags[@]}" --module-path src:examples:test \
+  run-main "jank-qt.dev-$name"

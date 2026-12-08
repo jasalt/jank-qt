@@ -1,0 +1,7 @@
+(ns jank-qt.dev-dbus-monitor
+  (:require [jank-qt.core :as qt]
+            [jank-qt.dbus-monitor :as monitor]
+            [jank.nrepl.server.core :as nrepl]))
+
+(reset! qt/nrepl-start nrepl/background-main)
+(defn -main [& args] (apply monitor/-main args))

@@ -5,8 +5,11 @@ cd "$(dirname "$0")"
 name=${1:?usage: ./build.sh <example>}
 JANK=${JANK:-jank}
 OPT=${OPT:-2}
+qt_modules=(Qt6Widgets)
+extra_includes=()
+case "$name" in dbus-monitor|dbus-test) source ./dbus-flags.sh ;; esac
 flags=()
-for f in $(pkg-config --cflags --libs Qt6Widgets); do
+for f in $(pkg-config --cflags --libs "${qt_modules[@]}"); do
   case $f in
     -I*|-D*|-L*) flags+=("${f:0:2}" "${f:2}") ;;
     -l*) flags+=("$f") ;;
@@ -36,6 +39,6 @@ if [[ -d target/_cache && -n $(find src -name '*.hpp' -newer target/_cache) ]]; 
 fi
 lib_flags=()
 [[ -n ${JQT_NIX_ENV:-} ]] || lib_flags=(-L /usr/lib64)
-"$JANK" -O"$OPT" "${flags[@]}" -I src "${lib_flags[@]}" \
+"$JANK" -O"$OPT" "${flags[@]}" -I src "${extra_includes[@]}" "${lib_flags[@]}" \
   --module-path "src:examples:test" compile "jank-qt.$name" --name "$name"
 echo "built target/$name"
