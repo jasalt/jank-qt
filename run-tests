@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+export QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-offscreen}
+./run start-test
+./run smoke-test

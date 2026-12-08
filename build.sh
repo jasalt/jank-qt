@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# AOT compile examples/jank_qt/<name>.jank or test/jank_qt/<name>.jank.
+set -euo pipefail
+cd "$(dirname "$0")"
+name=${1:?usage: ./build.sh <example>}
+JANK=${JANK:-jank}
+OPT=${OPT:-2}
+flags=()
+for f in $(pkg-config --cflags --libs Qt6Widgets); do
+  case $f in
+    -I*|-D*|-L*) flags+=("${f:0:2}" "${f:2}") ;;
+    -l*) flags+=("$f") ;;
+  esac
+done
+# Nix jank needs the host loader and glibc when loading/linking system Qt.
+jank_real=$(readlink -f "$(command -v "$JANK")")
+if [[ $jank_real == /nix/store/* ]]; then
+  nix_bin=$(dirname "$jank_real")
+  sys=$PWD/target/jank-sys
+  if [[ ! -x $sys/bin/.jank-wrapped || $sys/bin/.jank-wrapped -ot $nix_bin/.jank-wrapped ]]; then
+    mkdir -p "$sys/bin"
+    install -m 755 "$nix_bin/.jank-wrapped" "$sys/bin/.jank-wrapped"
+    rpath=$(patchelf --print-rpath "$sys/bin/.jank-wrapped")
+    patchelf --set-interpreter /lib64/ld-linux-x86-64.so.2 \
+             --set-rpath "/usr/lib64:$rpath" "$sys/bin/.jank-wrapped"
+    ln -sfn "$(dirname "$nix_bin")/lib" "$sys/lib"
+    { sed '$d' "$nix_bin/jank"
+      echo "exec \"$sys/bin/.jank-wrapped\" \"\$@\""; } > "$sys/bin/jank"
+    chmod +x "$sys/bin/jank"
+  fi
+  JANK=$sys/bin/jank
+  export JANK_EXTRA_FLAGS=" -Wl,--allow-shlib-undefined -Wl,--dynamic-linker=/lib64/ld-linux-x86-64.so.2${JANK_EXTRA_FLAGS:+ $JANK_EXTRA_FLAGS}"
+fi
+if [[ -d target/_cache && -n $(find src -name '*.hpp' -newer target/_cache) ]]; then
+  rm -rf target/_cache
+fi
+"$JANK" -O"$OPT" "${flags[@]}" -I src -L /usr/lib64 \
+  --module-path "src:examples:test" compile "jank-qt.$name" --name "$name"
+echo "built target/$name"

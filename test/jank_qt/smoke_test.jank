@@ -1,0 +1,124 @@
+(ns jank-qt.smoke-test
+  (:refer-clojure :exclude [run!])
+  (:require [jank-qt.core :as qt]
+            [jank-qt.counter :as counter])
+  (:include "jank_qt/kernel.hpp" "QAbstractButton" "cstdlib"))
+
+(cpp/raw "namespace jqt_test { inline void click(long long id) { static_cast<QAbstractButton*>(jqt::object(id))->click(); } }")
+(def results (atom {:pass 0 :fail 0}))
+(defn check [label expected actual]
+  (if (= expected actual)
+    (do (swap! results update :pass inc) (println "ok:" label))
+    (do (swap! results update :fail inc)
+        (println "FAIL:" label "expected" (pr-str expected) "actual" (pr-str actual)))))
+(defn steps! [steps ran]
+  (if-let [[step & more] (seq steps)]
+    (qt/later! (fn [] (if (= :wait (step))
+                         (steps! steps ran)
+                         (do (swap! ran inc) (steps! more ran)))))
+    (qt/later! qt/quit!)))
+(defn thrown [f]
+  (try (f) nil (catch cpp/jank.runtime.object_ref e e)
+       (catch cpp/jank.error_ref e (ex-info "jank error" {}))
+       (catch cpp/std.exception e (ex-info "C++ error" {}))))
+
+(defn -main [& _]
+  (let [state (atom {}) ran (atom 0) errors (atom [])]
+    (qt/run!
+     (fn []
+       (let [w (qt/make :QWidget {:layout :vbox :window-title "Smoke"})
+             l (qt/make :QLabel {:text "hello" :object-name "label" :alignment #{:align-center}} w)
+             slider (qt/make :QSlider {:maximum 10 :orientation :horizontal :minimum-size {:width 20 :height 30}} w)
+             real (qt/make :QDoubleSpinBox {:value 2.5} w)
+             entry (qt/make :QLineEdit {} w)
+             button (qt/make :QPushButton {:text "go"} w)]
+         (reset! state {:w w :l l :s slider :r real :e entry :b button})
+         (qt/show! w)
+         (qt/later! 15000 qt/quit!)
+         (steps!
+          [#(check "bool" false (do (qt/set! l :enabled false) (qt/get l :enabled)))
+           #(check "int" 10 (qt/get slider :maximum))
+           #(check "real" 2.5 (qt/get real :value))
+           #(check "string" "hello" (qt/get l :text))
+           #(check "enum" :horizontal (qt/get slider :orientation))
+           #(check "flags" #{:align-h-center :align-v-center} (qt/get l :alignment))
+           #(check "size" {:width 20 :height 30} (qt/get slider :minimum-size))
+           #(check "unknown property" [:txt :text]
+                   (let [e (thrown (fn [] (qt/set! l :txt "x")))] [(:prop (ex-data e)) (first (:suggestions (ex-data e)))]))
+           #(check "wrong type" [:maximum []]
+                   (let [e (thrown (fn [] (qt/set! slider :maximum "ten")))] [(:prop (ex-data e)) (:suggestions (ex-data e))]))
+           #(check "describe" true (contains? (:signals (qt/describe :QSlider)) :value-changed))
+           #(let [seen (atom [])]
+              (qt/on! slider :value-changed (fn [v] (swap! seen conj v)))
+              (qt/on! entry :text-changed (fn [v] (swap! seen conj v)))
+              (qt/on! button :clicked (fn [] (swap! seen conj :clicked)))
+              (qt/set! slider :value 4)
+              (qt/set! entry :text "abc")
+              (cpp/jqt_test.click (cpp/cast cpp/long button))
+              (check "signal arguments" [4 "abc" :clicked] @seen))
+           #(let [seen (atom [])]
+              (qt/off! button :clicked)
+              (qt/on! button "clicked(bool)" (fn [v] (swap! seen conj v)))
+              (cpp/jqt_test.click (cpp/cast cpp/long button))
+              (check "exact signal signature" [false] @seen))
+           #(let [seen (atom [])]
+              (qt/on! button :clicked (fn [] (swap! seen conj :old)))
+              (qt/on! button :clicked (fn [] (swap! seen conj :new)))
+              (cpp/jqt_test.click (cpp/cast cpp/long button))
+              (check "replacement" [:new] @seen)
+              (check "handlers reflects replacement" true (contains? (qt/handlers button) :clicked))
+              (qt/off! button :clicked)
+              (cpp/jqt_test.click (cpp/cast cpp/long button))
+              (check "off" [:new] @seen))
+           #(let [seen (atom [])]
+              (def var-handler (fn [] (swap! seen conj :old)))
+              (qt/on! button :clicked #'var-handler)
+              (alter-var-root #'var-handler (fn [_] (fn [] (swap! seen conj :new))))
+              (cpp/jqt_test.click (cpp/cast cpp/long button))
+              (check "var handler redefinition" [:new] @seen))
+           #(let [seen (atom 0)]
+              (qt/on! slider :value-changed (fn [_] (swap! seen inc)))
+              (qt/set! slider :value 6)
+              (qt/set-quiet! slider :value 7)
+              (check "set versus set-quiet" [1 7] [@seen (qt/get slider :value)]))
+           #(let [w (:w @state)]
+              (check "find and info" [(:l @state) "QLabel"] [(qt/find w "label") (:class (qt/info (:l @state)))])
+              (check "tree root" :QWidget (first (qt/tree w))))
+           #(do (reset! qt/on-error (fn [e ctx] (swap! errors conj [(ex-message e) ctx])))
+                (qt/on! button :clicked (fn [] (throw (ex-info "boom" {:demo true}))))
+                (cpp/jqt_test.click (cpp/cast cpp/long button))
+                (check "error isolation" "boom" (ffirst @errors)))
+           #(let [r (qt/make :QPushButton {} (:w @state))]
+              (qt/on! r :clicked (fn []))
+              (qt/destroy! r)
+              (swap! state assoc :dead r))
+           #(let [r (:dead @state)]
+              (check "destruction" [false false] [(qt/alive? r) (:alive? (qt/info r))])
+              (check "destruction forgets handlers" false (contains? (qt/handlers r) :clicked)))
+           #(let [r (:r @state)]
+              (future (dotimes [i 100] (qt/set! r :value i) (qt/get r :value))
+                      (swap! state assoc :cross (qt/get r :value))))
+           #(do (qt/later! (fn [] (cpp/usleep 30000)))
+                (future
+                  (swap! state assoc :timeout
+                         (binding [qt/*gui-timeout-ms* 5]
+                           (ex-message (thrown (fn [] (qt/get (:l @state) :text))))))))
+           #(do (check "GUI timeout" "jank-qt: GUI thread busy" (:timeout @state))
+                (let [w (counter/ui) b (qt/find w "inc") l (qt/find w "count")]
+              (cpp/jqt_test.click (cpp/cast cpp/long b))
+              (check "counter example" "Count: 1" (qt/get l :text))))
+           #(if-let [value (:cross @state)]
+              (check "cross-thread calls" 99.0 value)
+              :wait)]
+          ran)))
+     {:on-error :print})
+    (check "all steps ran" 23 @ran))
+  (let [e (try (qt/run! (fn []
+                          (let [b (qt/make :QPushButton {})]
+                            (qt/on! b :clicked (fn [] (throw (ex-info "strict" {}))))
+                            (qt/later! #(cpp/jqt_test.click (cpp/cast cpp/long b)))))
+                        {:on-error :quit})
+               nil (catch cpp/jank.runtime.object_ref e e))]
+    (check "strict errors rethrow" "strict" (ex-message e)))
+  (println @results)
+  (when (pos? (:fail @results)) (cpp/exit 1)))

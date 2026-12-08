@@ -1,0 +1,73 @@
+# jank-qt
+
+A minimal, REPL-friendly Qt 6 Widgets kernel for [jank](https://jank-lang.org). It exposes integer object handles, kebab-case properties and signals, plain values, replaceable handlers, and synchronous GUI-thread calls. It deliberately has no reactive/declarative UI layer.
+
+The C++ interop and error/lifecycle patterns are adapted from **glimmer-qt** (MIT); see `LICENSE`.
+
+## 30-second start
+
+Requirements: jank, Qt 6 Widgets development files, `pkg-config`, a C++ toolchain, and (for a Nix jank on a non-Nix host) `patchelf`.
+
+```sh
+./dev
+```
+
+`./dev` starts the counter in JIT mode with nREPL on a background thread. Connect your editor to the port printed by jank, open `examples/jank_qt/repl_tour.jank`, and evaluate its `(comment ...)` forms in order. With an already running app, skip `qt/start!`.
+
+Build/run the standalone counter with `./run counter`. AOT nREPL is not available in the tested jank runtime, so standalone `{:nrepl? true}` is a no-op unless `qt/nrepl-start` has been set; `./dev` installs the JIT nREPL starter.
+
+```clojure
+(require '[jank-qt.core :as qt])
+(def win (qt/make :QWidget {:window-title "Hello" :layout :vbox}))
+(def label (qt/make :QLabel {:text "Hello"} win))
+(qt/show! win)
+(qt/set! label :text "Updated from the REPL")
+```
+
+Run all headless tests with `./run-tests` (or set `QT_QPA_PLATFORM` yourself).
+
+## API
+
+- Lifecycle: `start!`, `run!`, `stop!`/`quit!`, `running?`.
+- Objects: `make`, `add!`, `show!`, `destroy!`, `alive?`, `info`, `tree`, `find`, `children`.
+- Properties: `get`, `set!`, `set-quiet!`, `props`, `describe`.
+- Signals: `on!`, `off!`, `handlers`.
+- Scheduling: `later!`, `gui`, `*gui-timeout-ms*`, `on-error`.
+
+`(make cls props parent)` parents a child and adds it to the parent's layout. `:layout` accepts `:vbox`, `:hbox`, or `:grid`. `add!` accepts `{:stretch n}` or `{:row r :column c}`.
+
+A keyword signal selects the overload with fewest arguments, so `:clicked` selects `clicked()`. Use an exact signature such as `"clicked(bool)"` to select another overload. Handlers receive signal arguments positionally.
+
+## Names and values
+
+| Qt | jank |
+|---|---|
+| `windowTitle`, `valueChanged` | `:window-title`, `:value-changed` |
+| `Qt::Horizontal` | `:horizontal` |
+| `Qt::AlignLeft \| Qt::AlignTop` | `#{:align-left :align-top}` |
+| bool, integer, double, `QString` | boolean, integer, floating-point number, string |
+| `QSize` | `{:width w :height h}` |
+| `QPoint` | `{:x x :y y}` |
+| `QRect` | `{:x x :y y :width w :height h}` |
+| `QColor` | `"#rrggbb"` |
+| unsupported readable value | its string, or `nil` |
+
+Writing `nil` resets a resettable property and otherwise throws. `set!` preserves Qt signal behavior; `set-quiet!` uses `QSignalBlocker`. Writes from a map occur in key order. Unknown properties and invalid values throw `ex-info` with `:class`, `:prop`, and `:suggestions`.
+
+## Threading and REPL rules
+
+All public Qt operations are safe from any thread. Calls from outside the GUI thread are queued and waited on, up to `*gui-timeout-ms*` (default 5000). Handlers and `later!` jobs run on the GUI thread. Do long work in a `future`, then update widgets with normal API calls or `later!`; a busy GUI thread causes callers to receive a `"GUI thread busy"` exception.
+
+Re-evaluating `on!` replaces that signal's handler. Pass a var (`#'on-click`) when redefinition should take effect immediately. Use `defonce` for windows you do not want to recreate on every evaluation. Callback exceptions go to `@on-error` and do not terminate the app by default. `run!` with `{:on-error :quit}` exits and rethrows.
+
+## Platform notes / spikes
+
+Tested on Linux x86-64, Fedora 44, Qt 6.11.2, with `QT_QPA_PLATFORM=offscreen`:
+
+- **S1:** `start!` successfully created the application and event loop on a `future`; a label was created, shown offscreen, read and written. Interactive X11/Wayland behavior was not tested in the headless environment. `start!` remains Linux-oriented; use `run!` on the main thread for portable applications.
+- **S2:** AOT nREPL failed to link because this jank static runtime lacks native server/JIT symbols. `./dev` therefore uses `run-main` JIT mode; AOT applications and tests do not link nREPL.
+- **S3:** 1,000 cross-thread queued property writes/reads completed successfully. The main smoke suite separately verifies 100 calls and a short-timeout error while the GUI thread sleeps.
+
+## Limits
+
+The class whitelist is the `JQT_CLASSES` X-macro in `src/jank_qt/kernel.hpp`; adding a class takes one entry and a rebuild. There is no `moc`, custom-signal, QML, custom-paint, reactive-state, or declarative-mount support. C++ header changes require recompilation and are not REPL-redefinable (`build.sh` clears the affected module cache). Only one `QApplication` and one active event loop are supported.

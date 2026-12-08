@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# JIT mode: the AOT runtime in this jank build does not include nREPL/JIT symbols.
+set -euo pipefail
+cd "$(dirname "$0")"
+JANK=${JANK:-jank}
+if [[ $(readlink -f "$(command -v "$JANK")") == /nix/store/* && ! -x target/jank-sys/bin/jank ]]; then
+  ./build.sh counter >/dev/null
+  [[ -x target/jank-sys/bin/jank ]] && JANK=$PWD/target/jank-sys/bin/jank
+elif [[ -x target/jank-sys/bin/jank ]]; then
+  JANK=$PWD/target/jank-sys/bin/jank
+fi
+flags=()
+for f in $(pkg-config --cflags --libs Qt6Widgets); do
+  case $f in
+    -I*|-D*|-L*) flags+=("${f:0:2}" "${f:2}") ;;
+    -l*) flags+=("$f") ;;
+  esac
+done
+exec "$JANK" "${flags[@]}" -I src -L /usr/lib64 --module-path src:examples:test \
+  run-main jank-qt.dev-counter

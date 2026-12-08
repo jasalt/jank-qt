@@ -1,0 +1,16 @@
+(ns jank-qt.start-test
+  (:require [jank-qt.core :as qt]))
+
+(defn -main [& _]
+  (qt/start!)
+  (let [label (qt/make :QLabel {:text "start"})]
+    (qt/show! label)
+    (let [result @(future
+                    (dotimes [i 1000]
+                      (qt/set! label :text (str i))
+                      (assert (= (str i) (qt/get label :text))))
+                    (qt/get label :text))]
+      (assert (= "999" result)))
+    (qt/destroy! label))
+  (qt/stop!)
+  (println "start! and 1,000 cross-thread calls passed"))
