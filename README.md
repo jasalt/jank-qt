@@ -74,4 +74,4 @@ Tested on Linux x86-64, Fedora 44, Qt 6.11.2, with `QT_QPA_PLATFORM=offscreen`:
 
 ## Limits
 
-The class whitelist is the `JQT_CLASSES` X-macro in `src/jank_qt/kernel.hpp`; adding a class takes one entry and a rebuild. There is no `moc`, custom-signal, QML, custom-paint, reactive-state, or declarative-mount support. C++ header changes require recompilation and are not REPL-redefinable (`build.sh` clears the affected module cache). Only one `QApplication` and one active event loop are supported.
+The class whitelist is the `JQT_CLASSES` X-macro in `src/jank_qt/kernel.hpp`; adding a class takes one entry and a rebuild. There is no `moc`, custom-signal, QML, custom-paint, reactive-state, or declarative-mount support. C++ header changes require recompilation and are not REPL-redefinable (`build.sh` clears the affected module cache). Only one `QApplication` and one active event loop are supported. `start!` requires a fresh process and cannot be restarted after stopping. `run!` may be called again only on the original application thread. After the loop stops, calls from other threads fail rather than touching Qt objects on the wrong thread.

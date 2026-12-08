@@ -79,6 +79,7 @@ namespace jqt
   }
   inline int exec() { ensure_app(); return QApplication::exec(); }
   inline void quit() { if(qApp) QCoreApplication::quit(); }
+  inline bool app_exists() { return qApp != nullptr; }
   inline bool on_gui_thread() { return qApp && QThread::currentThread() == qApp->thread(); }
   inline object_ref str(QString const &s) { return make_box(s.toUtf8().constData()); }
   inline QString qstr(char const *s) { return QString::fromUtf8(s); }

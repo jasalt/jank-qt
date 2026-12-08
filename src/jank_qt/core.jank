@@ -57,7 +57,11 @@
 (defn gui
   "Run zero-arg f on Qt's GUI thread and return its result. Safe from any thread."
   [f]
-  (if (or (not @started?) (cpp/jqt.on_gui_thread)) (f) (call-on-gui f)))
+  (cond
+    (cpp/jqt.on_gui_thread) (f)
+    @started? (call-on-gui f)
+    (not (cpp/jqt.app_exists)) (f)
+    :else (throw (ex-info "jank-qt: GUI event loop is stopped" {}))))
 
 (defn run-job! [id]
   (when-let [work (clojure.core/get @pending id)]
@@ -97,10 +101,10 @@
   (when (and (:nrepl? opts) @nrepl-start) (@nrepl-start)))
 
 (defn- finish! []
-  (reset! running false)
   (reset! started? false)
   (reset! pending {})
-  (cpp/jqt.drain_deletes))
+  (cpp/jqt.drain_deletes)
+  (reset! running false))
 
 (defn running? [] @running)
 
@@ -109,6 +113,8 @@
   ([] (start! {}))
   ([opts]
    (when @started? (throw (ex-info "jank-qt: already started" {})))
+   (when (cpp/jqt.app_exists)
+     (throw (ex-info "jank-qt: start! requires a fresh process; use run! on the application thread" {})))
    (prepare! opts)
    (future
      (cpp/jqt.ensure_app)
@@ -124,6 +130,8 @@
   ([setup-fn] (run! setup-fn {}))
   ([setup-fn opts]
    (when @started? (throw (ex-info "jank-qt: already started" {})))
+   (when (and (cpp/jqt.app_exists) (not (cpp/jqt.on_gui_thread)))
+     (throw (ex-info "jank-qt: run! must use the application thread" {})))
    (prepare! opts)
    (cpp/jqt.ensure_app)
    (reset! running true)

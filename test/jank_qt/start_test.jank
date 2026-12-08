@@ -1,5 +1,9 @@
 (ns jank-qt.start-test
-  (:require [jank-qt.core :as qt]))
+  (:require [jank-qt.core :as qt])
+  (:include "unistd.h"))
+
+(defn message [f]
+  (try (f) nil (catch cpp/jank.runtime.object_ref e (ex-message e))))
 
 (defn -main [& _]
   (qt/start!)
@@ -11,6 +15,15 @@
                       (assert (= (str i) (qt/get label :text))))
                     (qt/get label :text))]
       (assert (= "999" result)))
-    (qt/destroy! label))
-  (qt/stop!)
+    (qt/gui #(do (qt/destroy! label) (qt/stop!))))
+  (loop [remaining 5000]
+    (when (qt/running?)
+      (assert (pos? remaining))
+      (cpp/usleep 1000)
+      (recur (dec remaining))))
+  (assert (= "jank-qt: GUI event loop is stopped" (message #(qt/gui (fn [] :unsafe)))))
+  (assert (= "jank-qt: start! requires a fresh process; use run! on the application thread"
+             (message qt/start!)))
+  (assert (= "jank-qt: run! must use the application thread"
+             (message #(qt/run! (fn [])))))
   (println "start! and 1,000 cross-thread calls passed"))
