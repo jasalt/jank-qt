@@ -278,12 +278,14 @@
 
 (defn tree [id]
   (gui #(letfn [(walk [oid]
-                  (let [base (select-keys (info oid) [:id :class])
-                        data (reduce (fn [m k]
-                                       (if (contains? (:props (object-spec oid)) k)
-                                         (assoc m k (get oid k)) m)) base
-                                     [:object-name :text :window-title :value])]
-                    (into [(keyword (:class base)) (dissoc data :class)] (map walk (children oid)))))]
+                  (let [spec (object-spec oid)
+                        data (into {:id oid}
+                                   (for [k [:object-name :text :window-title :value]
+                                         :when (contains? (:props spec) k)
+                                         :let [v (get oid k)]
+                                         :when (not (contains? #{nil ""} v))]
+                                     [k v]))]
+                    (into [(keyword (:class spec)) data] (map walk (children oid)))))]
           (walk id))))
 
 (defn- resolve-signal [id signal]
