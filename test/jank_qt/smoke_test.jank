@@ -5,6 +5,7 @@
   (:include "jank_qt/kernel.hpp" "QAbstractButton" "cstdlib"))
 
 (cpp/raw "namespace jqt_test { inline void click(long long id) { static_cast<QAbstractButton*>(jqt::object(id))->click(); } }")
+(cpp/raw "namespace jqt_test { inline void reporter_error() { throw jank::error::internal_failure(\"bad runtime reporter\"); } }")
 (def results (atom {:pass 0 :fail 0}))
 (defn check [label expected actual]
   (if (= expected actual)
@@ -111,6 +112,12 @@
            #(do (reset! qt/on-error (fn [_ _] (throw (ex-info "bad reporter" {}))))
                 (cpp/jqt_test.click (cpp/cast cpp/long button))
                 (check "on-error throwing is isolated" true (qt/running?))
+                (reset! qt/on-error (fn [_ _] (qt/get 999999 :text)))
+                (cpp/jqt_test.click (cpp/cast cpp/long button))
+                (check "native reporter exception is isolated" true (qt/running?))
+                (reset! qt/on-error (fn [_ _] (cpp/jqt_test.reporter_error)))
+                (cpp/jqt_test.click (cpp/cast cpp/long button))
+                (check "runtime reporter exception is isolated" true (qt/running?))
                 (reset! qt/on-error (fn [e ctx] (swap! errors conj [(ex-message e) ctx]))))
            #(let [r (qt/make :QPushButton {} (:w @state))]
               (qt/on! r :clicked (fn []))

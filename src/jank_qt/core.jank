@@ -94,7 +94,11 @@
       (try (@on-error e context)
            (catch cpp/jank.runtime.object_ref bad
              (println (str "jank-qt: on-error itself threw: "
-                          (or (ex-message bad) (pr-str bad)) "; continuing"))))
+                          (or (ex-message bad) (pr-str bad)) "; continuing")))
+           (catch cpp/jank.error_ref _
+             (println "jank-qt: on-error itself threw a jank runtime error; continuing"))
+           (catch cpp/std.exception bad
+             (println (str "jank-qt: on-error itself threw: " (cpp/.what bad) "; continuing"))))
       true)))
 
 (defn- prepare! [opts]
