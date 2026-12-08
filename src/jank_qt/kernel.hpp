@@ -224,16 +224,8 @@ namespace jqt
       make_box(p.name()), make_box(kind), make_box(p.isWritable())
     });
   }
-  inline object_ref read(long long id, char const *name)
+  inline object_ref to_jank(QVariant const &v)
   {
-    auto *o{ object(id) };
-    auto const p{ o->metaObject()->property(o->metaObject()->indexOfProperty(name)) };
-    auto const v{ p.read(o) };
-    if(p.isEnumType())
-    {
-      auto const e{ p.enumerator() };
-      return make_box((e.isFlag() ? e.valueToKeys(v.toInt()) : QByteArray{ e.valueToKey(v.toInt()) }).constData());
-    }
     switch(v.typeId())
     {
       case QMetaType::Bool: return make_box(v.toBool());
@@ -248,6 +240,18 @@ namespace jqt
       case QMetaType::QColor: return str(v.value<QColor>().name(QColor::HexRgb));
       default: return v.canConvert<QString>() ? str(v.toString()) : jank_nil;
     }
+  }
+  inline object_ref read(long long id, char const *name)
+  {
+    auto *o{ object(id) };
+    auto const p{ o->metaObject()->property(o->metaObject()->indexOfProperty(name)) };
+    auto const v{ p.read(o) };
+    if(p.isEnumType())
+    {
+      auto const e{ p.enumerator() };
+      return make_box((e.isFlag() ? e.valueToKeys(v.toInt()) : QByteArray{ e.valueToKey(v.toInt()) }).constData());
+    }
+    return to_jank(v);
   }
   inline bool write_prop(long long id, char const *name, QVariant const &v, bool quiet)
   {
@@ -311,16 +315,7 @@ namespace jqt
       guard([&] {
         native_persistent_vector values;
         for(int i{}; i < m.parameterCount(); ++i)
-        {
-          QVariant v{ m.parameterMetaType(i), args[i + 1] };
-          switch(v.typeId())
-          {
-            case QMetaType::Bool: values = values.push_back(make_box(v.toBool())); break;
-            case QMetaType::Int: case QMetaType::UInt: values = values.push_back(make_box(v.toInt())); break;
-            case QMetaType::Double: case QMetaType::Float: values = values.push_back(make_box(v.toDouble())); break;
-            default: values = values.push_back(str(v.toString()));
-          }
-        }
+          values = values.push_back(to_jank(QVariant{ m.parameterMetaType(i), args[i + 1] }));
         call_var("dispatch!", make_box(id), make_box(m.methodIndex()),
                  make_box<persistent_vector>(values));
       }, name.constData(), id);
