@@ -87,9 +87,15 @@
               (cpp/jqt_test.click (cpp/cast cpp/long button))
               (check "replacement" [:new] @seen)
               (check "handlers reflects replacement" true (contains? (qt/handlers button) :clicked))
+              (check "handlers preserves overloads" #{:clicked "clicked(bool)"}
+                     (set (keys (qt/handlers button))))
               (qt/off! button :clicked)
               (cpp/jqt_test.click (cpp/cast cpp/long button))
-              (check "off" [:new] @seen))
+              (check "off" [:new] @seen)
+              (check "off leaves exact overload visible" #{"clicked(bool)"}
+                     (set (keys (qt/handlers button))))
+              (qt/off! button "clicked(bool)")
+              (check "off exact overload" {} (qt/handlers button)))
            #(let [seen (atom [])]
               (def var-handler (fn [] (swap! seen conj :old)))
               (qt/on! button :clicked #'var-handler)

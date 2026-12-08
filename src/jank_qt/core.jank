@@ -166,12 +166,16 @@
                            :let [info (cpp/jqt.signal_info id i)] :when info
                            :let [[n signature params] info]]
                        {:name (keyword (c/kebab n)) :index i :signature signature :params params})
+                signals (update-vals (group-by :name sigs) #(vec (sort-by (comp count :params) %)))
                 spec {:class class
                       :props (into {} (map (fn [[k kind _]] [k kind]) ps))
                       :read-only (set (keep (fn [[k _ w]] (when-not w k)) ps))
                       ;; keyword -> overloads, fewest params first
-                      :signals (update-vals (group-by :name sigs) #(vec (sort-by (comp count :params) %)))
-                      :signal-names (into {} (map (juxt :index :name) sigs))}]
+                      :signals signals
+                      :signal-keys (into {} (mapcat (fn [[signal choices]]
+                                                    (map-indexed (fn [i m]
+                                                                   [(:index m) (if (zero? i) signal (:signature m))])
+                                                                 choices)) signals))}]
             (swap! class-cache assoc class spec)
             spec)
           (finally (cpp/jqt.destroy id))))))
@@ -327,8 +331,10 @@
           (swap! live-handlers update id dissoc index)))
   nil)
 
-(defn handlers [id]
+(defn handlers
+  "Registered handlers: keywords for default overloads, exact signatures for others."
+  [id]
   (gui #(if-not (cpp/jqt.alive id) {}
-          (let [names (:signal-names (object-spec id))]
+          (let [names (:signal-keys (object-spec id))]
             (into {} (for [[index f] (clojure.core/get @live-handlers id)]
                        [(names index) f]))))))

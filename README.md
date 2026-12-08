@@ -35,7 +35,7 @@ Build/run the standalone counter with `./run counter`. AOT nREPL is not availabl
 - Lifecycle: `start!`, `run!`, `stop!`/`quit!`, `running?`.
 - Objects: `make`, `add!`, `show!`, `destroy!`, `alive?`, `info`, `tree`, `find`, `children`.
 - Properties: `get`, `set!`, `set-quiet!`, `props`, `describe`.
-- Signals: `on!`, `off!`, `handlers`.
+- Signals: `on!`, `off!`, `handlers`. `handlers` returns keyword keys for default (fewest-argument) overloads and exact signature strings for other overloads, so none are hidden. These keys can be passed directly to `off!`.
 - Scheduling: `later!`, `gui`, `*gui-timeout-ms*`, `on-error`.
 
 `(make cls props parent)` parents a child and adds it to the parent's layout. `:layout` accepts `:vbox`, `:hbox`, or `:grid`. `add!` accepts `{:stretch n}` or `{:row r :column c}`.
