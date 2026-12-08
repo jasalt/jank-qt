@@ -42,13 +42,11 @@
 #include <QThread>
 #include <QTimer>
 #include <QToolButton>
-#include <algorithm>
 #include <cstring>
 #include <exception>
 #include <iostream>
 #include <mutex>
 #include <optional>
-#include <set>
 #include <unordered_map>
 #include <vector>
 
@@ -75,7 +73,6 @@ namespace jqt
   inline std::unordered_map<long long, QPointer<QObject>> objects;
   inline long long next_id{ 1 };
   inline std::exception_ptr pending_exception;
-  inline object_ref pending_value{ jank_nil };
 
   inline void ensure_app()
   {
@@ -123,7 +120,7 @@ namespace jqt
       catch(std::exception const &e) { kind = "exception"; what = e.what(); }
       catch(...) {}
       if(report_error(value, kind, what, ctx)) return;
-      if(!pending_exception) { pending_exception = thrown; pending_value = value; }
+      if(!pending_exception) pending_exception = thrown;
       if(qApp) qApp->exit(1);
     }
   }
@@ -132,7 +129,6 @@ namespace jqt
   {
     auto e{ pending_exception };
     pending_exception = nullptr;
-    pending_value = jank_nil;
     if(e) std::rethrow_exception(e);
   }
 
@@ -263,10 +259,8 @@ namespace jqt
     if(quiet) blocker.emplace(o);
     return o->metaObject()->property(i).write(o, v);
   }
-#define JQT_WRITE(N, T) inline bool N(long long id, char const *p, T v, bool q) { return write_prop(id, p, QVariant{ v }, q); }
-  JQT_WRITE(write_bool, bool)
-  JQT_WRITE(write_real, double)
-#undef JQT_WRITE
+  inline bool write_bool(long long id, char const *p, bool v, bool q) { return write_prop(id, p, v, q); }
+  inline bool write_real(long long id, char const *p, double v, bool q) { return write_prop(id, p, v, q); }
   inline bool write_int(long long id, char const *p, long long v, bool q) { return write_prop(id, p, QVariant::fromValue(v), q); }
   inline bool write_str(long long id, char const *p, char const *v, bool q) { return write_prop(id, p, qstr(v), q); }
   inline bool write_size(long long id, char const *p, int w, int h, bool q) { return write_prop(id, p, QSize(w, h), q); }
@@ -298,11 +292,10 @@ namespace jqt
     { setObjectName("_jqt_receiver"); }
     bool add(QMetaMethod m)
     {
-      if(connected.count(m.methodIndex())) return true;
+      for(auto const &w : wired) if(w.methodIndex() == m.methodIndex()) return true;
       auto slot{ QObject::staticMetaObject.methodCount() + static_cast<int>(wired.size()) };
-      wired.push_back(m);
       if(!QMetaObject::connect(parent(), m.methodIndex(), this, slot, Qt::DirectConnection)) return false;
-      connected.insert(m.methodIndex());
+      wired.push_back(m);
       return true;
     }
     int qt_metacall(QMetaObject::Call call, int slot, void **args) override
@@ -328,14 +321,12 @@ namespace jqt
             default: values = values.push_back(str(v.toString()));
           }
         }
-        call_var("dispatch!", make_box(id),
-                 make_box(parent()->metaObject()->indexOfMethod(m.methodSignature().constData())),
+        call_var("dispatch!", make_box(id), make_box(m.methodIndex()),
                  make_box<persistent_vector>(values));
       }, "signal");
     }
     long long id;
     std::vector<QMetaMethod> wired;
-    std::set<int> connected;
   };
   inline bool connect(long long id, int method)
   {
