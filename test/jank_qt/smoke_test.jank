@@ -47,7 +47,11 @@
                    (let [e (thrown (fn [] (qt/set! l :txt "x")))] [(:prop (ex-data e)) (first (:suggestions (ex-data e)))]))
            #(check "wrong type" [:maximum []]
                    (let [e (thrown (fn [] (qt/set! slider :maximum "ten")))] [(:prop (ex-data e)) (:suggestions (ex-data e))]))
-           #(check "describe" true (contains? (:signals (qt/describe :QSlider)) :value-changed))
+           #(do (check "describe" true (contains? (:signals (qt/describe :QSlider)) :value-changed))
+                (check "read-only kind" :read-only (get-in (qt/describe :QLabel) [:props :size-hint]))
+                (check "read-only value converts" true (map? (qt/get l :size-hint)))
+                (check "read-only write throws" :size-hint
+                       (:prop (ex-data (thrown (fn [] (qt/set! l :size-hint {:width 1 :height 1})))))))
            #(let [seen (atom [])]
               (qt/on! slider :value-changed (fn [v] (swap! seen conj v)))
               (qt/on! entry :text-changed (fn [v] (swap! seen conj v)))

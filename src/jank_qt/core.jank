@@ -144,17 +144,20 @@
       (let [id (cpp/jqt.make class 0)]
         (when (zero? id) (throw (ex-info (str "jank-qt: unknown class " class) {:class class})))
         (try
-          (let [props (into {:layout :layout}
-                            (for [i (range (cpp/jqt.prop_count id))]
-                              [(keyword (c/kebab (cpp/jqt.prop_name id i)))
-                               (keyword (cpp/jqt.prop_kind id i))]))
+          (let [ps (for [i (range (cpp/jqt.prop_count id))]
+                     [(keyword (c/kebab (cpp/jqt.prop_name id i)))
+                      (keyword (cpp/jqt.prop_kind id i))
+                      (cpp/jqt.prop_writable id i)])
                 signals (reduce (fn [out i]
                                   (if-let [info (cpp/jqt.signal_info id i)]
                                     (let [[_ signature params] info]
                                       (update out (keyword (c/kebab (first info)))
                                               (fnil conj []) {:index i :signature signature :params params}))
                                     out)) {} (range (cpp/jqt.method_count id)))
-                spec {:class class :props props :signals signals}]
+                spec {:class class
+                      :props (into {} (map (fn [[k kind _]] [k kind]) ps))
+                      :read-only (set (keep (fn [[k _ w]] (when-not w k)) ps))
+                      :signals signals}]
             (swap! class-cache assoc class spec)
             spec)
           (finally (cpp/jqt.destroy id))))))
@@ -166,7 +169,7 @@
 (defn describe [cls-or-id]
   (gui #(let [spec (class-spec (class-name cls-or-id))]
           {:class (:class spec)
-           :props (into {} (map (fn [[k v]] [k (if (keyword? v) v (keyword v))]) (:props spec)))
+           :props (reduce (fn [m k] (assoc m k :read-only)) (:props spec) (:read-only spec))
            :signals (into {} (map (fn [[k overloads]]
                                            [k (mapv keyword (:params (first (sort-by (fn [m] (count (:params m))) overloads))))])
                                  (:signals spec)))})))
@@ -181,8 +184,7 @@
     [(:class spec) kind]))
 
 (defn get [id k]
-  (gui #(let [[class kind] (property! id k)]
-          (when (= :layout kind) (throw (ex-info "jank-qt: :layout is write-only" {:class class :prop k :suggestions []})))
+  (gui #(let [[_ kind] (property! id k)]
           (c/from-value (name kind) (cpp/jqt.read id (c/qt-name k))))))
 
 (defn- bad-value! [class k v]
@@ -191,6 +193,9 @@
 
 (defn- write-one! [id k v quiet]
   (let [[class kind] (property! id k) p (c/qt-name k) q (boolean quiet)]
+    (when (contains? (:read-only (object-spec id)) k)
+      (throw (ex-info (str "jank-qt: " class " property " k " is read-only")
+                      {:class class :prop k :value v :suggestions []})))
     (if (nil? v)
       (when-not (cpp/jqt.reset id p q) (bad-value! class k v))
       (when-not
@@ -267,7 +272,7 @@
 
 (defn props [id]
   (gui #(into {} (for [[k kind] (:props (object-spec id))
-                       :when (not (contains? #{:layout :other} kind))]
+                       :when (not= :other kind)]
                    [k (get id k)]))))
 
 (defn tree [id]

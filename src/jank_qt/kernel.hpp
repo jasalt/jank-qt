@@ -204,8 +204,7 @@ namespace jqt
   {
     auto const p{ object(id)->metaObject()->property(i) };
     char const *kind{ "other" };
-    if(!p.isWritable()) kind = "read-only";
-    else if(p.isFlagType()) kind = "flags";
+    if(p.isFlagType()) kind = "flags";
     else if(p.isEnumType()) kind = "enum";
     else switch(p.typeId())
     {
@@ -225,6 +224,8 @@ namespace jqt
     }
     return make_box(kind);
   }
+  inline bool prop_writable(long long id, int i)
+  { return object(id)->metaObject()->property(i).isWritable(); }
   inline object_ref read(long long id, char const *name)
   {
     auto *o{ object(id) };

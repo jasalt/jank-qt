@@ -56,7 +56,7 @@ A keyword signal selects the overload with fewest arguments, so `:clicked` selec
 | `QColor` | `"#rrggbb"` |
 | unsupported readable value | its string, or `nil` |
 
-Writing `nil` resets a resettable property and otherwise throws. `set!` preserves Qt signal behavior; `set-quiet!` uses `QSignalBlocker`. Writes from a map occur in key order. Unknown properties and invalid values throw `ex-info` with `:class`, `:prop`, and `:suggestions`.
+Read-only properties (`describe` reports them as `:read-only`) read with the same conversions and throw on write. Writing `nil` resets a resettable property and otherwise throws. `set!` preserves Qt signal behavior; `set-quiet!` uses `QSignalBlocker`. Writes from a map occur in key order. Unknown properties and invalid values throw `ex-info` with `:class`, `:prop`, and `:suggestions`.
 
 ## Threading and REPL rules
 
