@@ -1,0 +1,25 @@
+(ns jank-qt.moc-test
+  (:require [jank-qt.core :as qt]
+            [jank-qt.moc-demo :as demo]))
+
+(defn -main [& _]
+  (let [passed (atom false)]
+    (qt/run!
+      (fn []
+        (demo/ui)
+        (demo/advance!)
+        (assert (= 1 @demo/last-value))
+        (assert (= "Native signal: 1" (qt/get @demo/label :text)))
+        (let [original @#'demo/changed!]
+          (try
+            (alter-var-root #'demo/changed!
+              (fn [_] (fn [value] (qt/set! @demo/label :text (str "Redefined: " value)))))
+            (demo/advance!)
+            (assert (= "Redefined: 2" (qt/get @demo/label :text)))
+            (finally (alter-var-root #'demo/changed! (fn [_] original)))))
+        (demo/close!)
+        (reset! passed true)
+        (qt/stop!))
+      {:on-error :quit})
+    (assert @passed)
+    (println "moc signal and var redefinition passed")))

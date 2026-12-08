@@ -4,6 +4,14 @@ A minimal, REPL-friendly Qt 6 Widgets kernel for [jank](https://jank-lang.org). 
 
 The C++ interop and error/lifecycle patterns are adapted from **glimmer-qt** (MIT); see `LICENSE`.
 
+## Native Qt signals from jank
+
+`./dev moc-demo` demonstrates a custom QObject declared directly through
+`jank-qt.moc/raw`: moc runs during macro expansion, its output compiles through
+jank, and the generated signal calls a live jank var. No generated files or
+extra build step are needed. See [docs/moc.md](docs/moc.md) for the API,
+JIT/AOT findings, live-redefinition example, and limitations.
+
 ## D-Bus signal workbench
 
 Run `./dev dbus-monitor` for a QtDBus session-bus signal viewer with nREPL,

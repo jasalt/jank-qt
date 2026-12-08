@@ -1,0 +1,147 @@
+# Using Qt moc directly from jank
+
+## Result
+
+Feasible, implemented, and verified in both JIT and AOT. `jank-qt.moc/raw`
+accepts a literal C++ declaration, runs Qt's meta-object compiler during macro
+expansion, and expands into `cpp/raw` containing the declaration followed by
+the generated implementation. No intermediate header, generated source file,
+or separate native library is required.
+
+This is an optional facility, not a change to the fixed widget kernel. The
+existing D-Bus demo still uses its working header/build-time moc bridge.
+
+## Run the example
+
+```sh
+./dev moc-demo          # GUI + nREPL
+./run moc-demo          # standalone AOT GUI
+./run-tests            # includes the AOT moc regression test
+```
+
+The example is `examples/jank_qt/moc_demo.jank`. It defines a native QObject
+with a `changed(int)` signal and an `advance()` slot. Clicking **Emit custom
+signal** increments its native counter, emits the real Qt signal, and calls
+the current `jank-qt.moc-demo/changed!` var to update a label.
+
+From its nREPL, evaluate these forms separately:
+
+```clojure
+(require '[jank-qt.moc-demo :as demo])
+(require '[jank-qt.core :as qt])
+(demo/advance!)
+
+(alter-var-root #'demo/changed!
+  (fn [_]
+    (fn [value]
+      (qt/set! @demo/label :text (str "Live handler: " value)))))
+
+(demo/advance!)
+```
+
+The QObject, its signal connection, and its counter survive the handler
+redefinition. You can also evaluate a new `defn changed!` from inside the
+`jank-qt.moc-demo` namespace. Do **not** reload the whole namespace to change
+behavior: the native class declaration cannot be redefined in place.
+
+## API
+
+```clojure
+(ns example
+  (:require [jank-qt.moc :as moc]))
+
+(moc/raw "
+#include <QObject>
+class Example final : public QObject {
+  Q_OBJECT
+public slots:
+  void advance() { emit changed(42); }
+signals:
+  void changed(int value);
+};
+")
+```
+
+The optional second literal string supplies moc arguments, for example:
+
+```clojure
+(moc/raw "...C++ declaration..." "-I/path/to/headers -DMY_FEATURE=1")
+```
+
+These are **moc flags only**. Compiler include paths, defines, and linker
+libraries still have to be supplied to jank, and must agree with moc's view.
+Keep moc options to preprocessing flags; overriding input/output handling
+would break the helper's protocol. For simple declarations the example needs
+no extra options. More complex conditional/included declarations need the
+appropriate `-I` and `-D` flags explicitly.
+
+## Implementation
+
+- `src/jank_qt/moc.jank`: literal validation and macro expansion to `cpp/raw`.
+- `src/jank_qt/moc.hpp`: a small QProcess helper that runs moc without a shell.
+- Default executable: Qt's `QLibraryInfo::LibraryExecutablesPath` plus `/moc`.
+- `JQT_MOC` overrides the executable path (not a shell command).
+- Declaration goes to stdin; `-i` suppresses moc's generated include.
+- Generated output comes from stdout; warnings go to stderr.
+- Process startup has a 10-second timeout; completion has a 30-second timeout.
+- Missing executable, timeout, nonzero exit, or empty generated output throws.
+- Generation happens during macro expansion, including AOT compilation. The
+  standalone application's normal signal-handling path does not run moc.
+
+The macro uses a C++ process helper because relying on a JVM shell library
+would not be appropriate for jank. QProcess is provided by QtCore, already
+available with QtWidgets. No extra Qt module is needed.
+
+## Verified findings
+
+Tested with the checkout's jank and Qt 6.11.2:
+
+1. `./build.sh moc-demo` successfully compiles the example through AOT.
+2. `moc-test` receives value 1 through the generated signal, replaces the
+   jank handler, then observes `Redefined: 2` through the same native object.
+3. Loading the example through the running nREPL on port 41551 successfully
+   invokes moc and compiles its output in the JIT. Observed `Native signal: 1`,
+   then `Live: 2` after handler replacement. The temporary example window and
+   native object were cleaned up without stopping the existing app.
+4. Macro expansion rejects a nonliteral source with
+   `moc/raw requires literal source and options strings`.
+5. Input producing no meta-object code is rejected with
+   `jank-qt moc: no meta-object code generated`.
+6. AOT needs explicit `(:include "jank_qt/kernel.hpp")` in the example when
+   its raw C++ refers to `jqt`: requiring the core jank namespace alone does
+   not make its C++ declarations available in every compiled translation unit.
+
+The test runner requires an explicit success marker because this jank build
+can print an uncaught exception and nevertheless exit zero.
+
+## Limits and design choices
+
+- This is C++ embedded in jank, not a generator from jank function definitions.
+- Native classes are fixed once loaded. Changing slot signatures, signals, or
+  properties requires a fresh process. Redefine jank handlers instead.
+- No automatic fresh class names, reload machinery, QObject DSL, or custom
+  meta-object implementation was introduced.
+- Native callbacks must not retain unrooted jank objects. The example resolves
+  a jank var on every signal; it does not capture a jank closure in Qt's heap.
+- All native object creation/use/destruction in the example runs on the GUI
+  thread; the process helper itself runs at compilation/macro-expansion time.
+- Use moc from the same Qt installation as the headers/libraries. An override
+  pointing at a different version can produce incompatible generated code.
+- Qt's moc restrictions still apply: no Q_OBJECT class templates, no signals
+  or slots in nested classes, and QObject must be the first base in supported
+  multiple inheritance. Types in signatures should be fully qualified.
+- Build caching/invalidation follows jank's normal compilation behavior.
+  Changes to external headers or moc options may require clearing
+  `target/_cache`; there is no separate moc dependency scanner here.
+
+## Sources
+
+- [Qt: Using the Meta-Object Compiler](https://doc.qt.io/qt-6/moc.html): generated
+  code must be compiled with the declaration; `-i`, preprocessing flags,
+  diagnostics, and language limitations.
+- Installed `moc --help`: stdin input when no header is specified, stdout output
+  by default, and supported command-line options.
+
+Recommendation: keep this small macro as an opt-in tool. It proves custom Qt
+signals/slots can be authored directly in jank without build-script glue,
+while leaving live application behavior in ordinary redefinable jank vars.

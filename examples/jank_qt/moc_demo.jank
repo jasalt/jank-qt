@@ -1,0 +1,57 @@
+(ns jank-qt.moc-demo
+  "A real moc-generated signal, with behavior owned by a live jank var."
+  (:require [jank-qt.core :as qt]
+            [jank-qt.moc :as moc])
+  (:include "jank_qt/kernel.hpp"))
+
+(moc/raw "
+#include <QObject>
+class JqtMocCounter final : public QObject {
+  Q_OBJECT
+public:
+  int value = 0;
+public slots:
+  void advance() { emit changed(++value); }
+signals:
+  void changed(int value);
+};
+")
+
+(cpp/raw "
+namespace jqt_moc_demo {
+inline JqtMocCounter *counter{};
+inline void create() {
+  if(counter) return;
+  counter = new JqtMocCounter;
+  QObject::connect(counter, &JqtMocCounter::changed, [](int value) {
+    jqt::guard([value] {
+      auto v = jank::runtime::__rt_ctx->find_var(\"jank-qt.moc-demo\", \"changed!\");
+      if(!v.is_some()) throw std::runtime_error(\"missing changed! var\");
+      v->deref().call(jqt::make_box(value));
+    }, \"moc counter\");
+  });
+}
+inline void advance() { create(); counter->advance(); }
+inline void destroy() { delete counter; counter = nullptr; }
+}
+")
+
+(defonce label (atom nil))
+(defonce last-value (atom 0))
+(defn changed! [value]
+  (reset! last-value value)
+  (when @label (qt/set! @label :text (str "Native signal: " value))))
+(defn advance! [] (qt/gui #(cpp/jqt_moc_demo.advance)))
+(defn close! [] (qt/gui #(cpp/jqt_moc_demo.destroy)))
+
+(defn ui []
+  (let [w (qt/make :QWidget {:layout :vbox :window-title "moc from jank"})
+        l (qt/make :QLabel {:text "Native signal: 0" :object-name "value"} w)
+        b (qt/make :QPushButton {:text "Emit custom signal"} w)]
+    (reset! label l)
+    (qt/on! b :clicked #'advance!)
+    (qt/show! w)
+    w))
+
+(defn -main [& _]
+  (try (qt/run! ui {:nrepl? true}) (finally (close!))))

@@ -1,0 +1,12 @@
+(ns jank-qt.moc
+  "Optional moc-backed C++ declarations. Native types are not hot-reloadable."
+  (:include "jank_qt/moc.hpp"))
+
+(defmacro raw
+  "Compile a literal C++ declaration plus its moc output via cpp/raw.
+   Optional literal options string supplies moc -I/-D flags (not compiler flags)."
+  ([source] `(raw ~source ""))
+  ([source options]
+   (when-not (and (string? source) (string? options))
+     (throw (ex-info "moc/raw requires literal source and options strings" {})))
+   (list 'cpp/raw (cpp/jqt_moc.generate source options))))
