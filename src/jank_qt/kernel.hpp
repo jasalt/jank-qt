@@ -198,9 +198,7 @@ namespace jqt
   inline void show(long long id) { widget(id)->show(); }
 
   inline int prop_count(long long id) { return object(id)->metaObject()->propertyCount(); }
-  inline object_ref prop_name(long long id, int i)
-  { return make_box(object(id)->metaObject()->property(i).name()); }
-  inline object_ref prop_kind(long long id, int i)
+  inline object_ref prop_info(long long id, int i)
   {
     auto const p{ object(id)->metaObject()->property(i) };
     char const *kind{ "other" };
@@ -222,10 +220,10 @@ namespace jqt
       case QMetaType::QUrl: kind = "text"; break;
       default: break;
     }
-    return make_box(kind);
+    return make_box<persistent_vector>(native_persistent_vector{
+      make_box(p.name()), make_box(kind), make_box(p.isWritable())
+    });
   }
-  inline bool prop_writable(long long id, int i)
-  { return object(id)->metaObject()->property(i).isWritable(); }
   inline object_ref read(long long id, char const *name)
   {
     auto *o{ object(id) };

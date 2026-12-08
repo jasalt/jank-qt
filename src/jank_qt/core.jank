@@ -144,10 +144,9 @@
       (let [id (cpp/jqt.make class 0)]
         (when (zero? id) (throw (ex-info (str "jank-qt: unknown class " class) {:class class})))
         (try
-          (let [ps (for [i (range (cpp/jqt.prop_count id))]
-                     [(keyword (c/kebab (cpp/jqt.prop_name id i)))
-                      (keyword (cpp/jqt.prop_kind id i))
-                      (cpp/jqt.prop_writable id i)])
+          (let [ps (for [i (range (cpp/jqt.prop_count id))
+                         :let [[n kind writable] (cpp/jqt.prop_info id i)]]
+                     [(keyword (c/kebab n)) (keyword kind) writable])
                 sigs (for [i (range (cpp/jqt.method_count id))
                            :let [info (cpp/jqt.signal_info id i)] :when info
                            :let [[n signature params] info]]
@@ -175,11 +174,12 @@
 (defn- property! [id k]
   (let [spec (object-spec id) kind (get-in spec [:props k])]
     (when-not kind
-      (throw (ex-info (str "jank-qt: " (:class spec) " has no property " k
-                           (when-let [s (seq (c/suggestions k (keys (:props spec))))]
-                             (str ". Did you mean " (str/join ", " s) "?")))
-                      {:class (:class spec) :prop k :suggestions (c/suggestions k (keys (:props spec)))})))
-    [(:class spec) kind]))
+      (let [suggestions (c/suggestions k (keys (:props spec)))]
+        (throw (ex-info (str "jank-qt: " (:class spec) " has no property " k
+                             (when (seq suggestions)
+                               (str ". Did you mean " (str/join ", " suggestions) "?")))
+                        {:class (:class spec) :prop k :suggestions suggestions}))))
+    [spec kind]))
 
 (defn get [id k]
   (gui #(let [[_ kind] (property! id k)]
@@ -190,8 +190,8 @@
                   {:class class :prop k :value v :suggestions []})))
 
 (defn- write-one! [id k v quiet]
-  (let [[class kind] (property! id k) p (c/qt-name k) q (boolean quiet)]
-    (when (contains? (:read-only (object-spec id)) k)
+  (let [[spec kind] (property! id k) class (:class spec) p (c/qt-name k) q (boolean quiet)]
+    (when (contains? (:read-only spec) k)
       (throw (ex-info (str "jank-qt: " class " property " k " is read-only")
                       {:class class :prop k :value v :suggestions []})))
     (if (nil? v)
