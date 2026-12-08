@@ -68,7 +68,7 @@ Measured on 2026-12-08 against the live `dev dbus-monitor` nREPL (JIT):
 | `future-cancel` | No effect; `future-cancelled?` stays `false` |
 | `agent`, `send`, `send-off` | Throw `"TODO: port agent"` |
 | `pmap`, `pcalls`, `pvalues` | Throw `"TODO: port pmap"` |
-| Integer arithmetic | Wraps at 32 bits: `(+ 2147483647 1)` returns `-2147483648` |
+| Integer arithmetic | Wraps silently: `(+ 2147483647 1)` returns `-2147483648` ([jank#1208](https://github.com/jank-lang/jank/issues/1208)) |
 
 Consequences:
 
@@ -76,7 +76,13 @@ Consequences:
 - Never use timed `deref`. jank-qt's internal `await` polls `realized?`
   instead.
 - Build parallel maps from plain `future`s.
-- Check numeric results of parallel work for overflow.
+- Check numeric results of parallel work for overflow. This is upstream
+  [jank#1208](https://github.com/jank-lang/jank/issues/1208) (open). Values
+  that fit in 32 bits are stored as `small_integer` (`i32`), and `+`/`*` on
+  two of them compute in `i32`. Larger literals are 64-bit and wrap at the
+  64-bit limit instead of throwing. `+'` promotes correctly:
+  `(+' 2147483647 1)` returns `2147483648`. Also reproduced with a plain
+  `jank run-main` script without Qt, so it is not jank-qt specific.
 
 ## Rules for application code
 
@@ -218,7 +224,8 @@ graph on the GUI thread:
 ## Future work
 
 - **jank improvements:** timed `deref`, working `future-cancel`, agents,
-  `pmap`, and 64-bit integer arithmetic.
+  `pmap`, and overflow-safe integer arithmetic
+  ([jank#1208](https://github.com/jank-lang/jank/issues/1208)).
 - **GC check:** a throwaway-process test for jank code on `QThreadPool`
   threads.
 - **Native workers:** if needed, a `moc/raw` worker that emits Qt signals from
