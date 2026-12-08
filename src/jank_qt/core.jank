@@ -244,15 +244,17 @@
   ([cls props] (make cls props 0))
   ([cls props parent]
    (gui #(let [class (name cls)
-               id (cpp/jqt.make class (cpp/cast cpp/long (or parent 0)))]
+               id (cpp/jqt.make class (cpp/cast cpp/long (or parent 0)))
+               complete? (atom false)]
            (when (zero? id) (throw (ex-info (str "jank-qt: unknown class " cls) {:class class})))
            (try
              (when-let [layout (:layout props)] (cpp/jqt.set_layout id (name layout)))
              (set! id (dissoc props :layout))
              ;; Into the parent's layout when it has one; timers and bare parents are fine.
              (when (and parent (pos? parent)) (cpp/jqt.layout_add parent id 0 0 0))
+             (reset! complete? true)
              id
-             (catch cpp/jank.runtime.object_ref e (cpp/jqt.destroy id) (throw e)))))))
+             (finally (when-not @complete? (cpp/jqt.destroy id))))))))
 
 (defn show! [id] (gui #(cpp/jqt.show id)) nil)
 (defn destroy! [id] (gui #(when (cpp/jqt.alive id) (cpp/jqt.destroy id))) nil)

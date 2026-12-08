@@ -52,7 +52,14 @@
                 (check "read-only value converts" true (map? (qt/get l :size-hint)))
                 (check "read-only write throws" :size-hint
                        (:prop (ex-data (thrown (fn [] (qt/set! l :size-hint {:width 1 :height 1}))))))
-                (check "non-widget child" true (pos? (qt/make :QTimer {:interval 10} w))))
+                (check "non-widget child" true (pos? (qt/make :QTimer {:interval 10} w)))
+                (let [before (qt/children w)]
+                  (check "invalid layout throws" true
+                         (some? (thrown (fn [] (qt/make :QWidget {:layout :typo} w)))))
+                  (cpp/jqt.drain_deletes)
+                  (check "failed make cleans up" before (qt/children w)))
+                (check "invalid parent throws" true
+                       (some? (thrown (fn [] (qt/make :QWidget {} 999999))))))
            #(let [seen (atom [])]
               (qt/on! slider :value-changed (fn [v] (swap! seen conj v)))
               (qt/on! entry :text-changed (fn [v] (swap! seen conj v)))

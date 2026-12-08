@@ -160,6 +160,7 @@ namespace jqt
   inline long long make(char const *name, long long parent)
   {
     ensure_app();
+    auto *p{ parent ? object(parent) : nullptr };
     QObject *o{};
 #define JQT_CREATE(T) if(!o && !std::strcmp(name, #T)) o = new T;
     JQT_CLASSES(JQT_CREATE)
@@ -167,7 +168,6 @@ namespace jqt
     if(!o) return 0;
     if(parent)
     {
-      auto *p{ object(parent) };
       if(auto *w{ qobject_cast<QWidget *>(o) }) w->setParent(qobject_cast<QWidget *>(p));
       else o->setParent(p);
     }
