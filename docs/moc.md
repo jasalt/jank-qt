@@ -9,7 +9,15 @@ the generated implementation. No intermediate header, generated source file,
 or separate native library is required.
 
 This is an optional facility, not a change to the fixed widget kernel. The
-existing D-Bus demo still uses its working header/build-time moc bridge.
+D-Bus demo also uses `moc/raw`: its receiver declaration lives in
+`examples/jank_qt/dbus_monitor.jank`. The same macro input includes
+`src/jank_qt/dbus.hpp` after the receiver declaration for message conversion
+and subscription mechanics, guarded by `#ifndef Q_MOC_RUN` so moc skips it.
+The slot definition and generated meta-object must compile in the same JIT
+unit: using a later `cpp/raw` include built under AOT but failed JIT symbol
+materialization with an unresolved `JqtBusReceiver::receive`.
+There is no receiver header, generated moc file, or moc build-script step;
+Qt6DBus compiler/linker flags remain necessary.
 
 ## Run the example
 
@@ -110,6 +118,11 @@ Tested with the checkout's jank and Qt 6.11.2:
 6. AOT needs explicit `(:include "jank_qt/kernel.hpp")` in the example when
    its raw C++ refers to `jqt`: requiring the core jank namespace alone does
    not make its C++ declarations available in every compiled translation unit.
+
+7. The migrated D-Bus demo built in AOT and loaded in a fresh JIT process.
+   Through that process's nREPL, `ping!` delivered a real `org.jankqt.Demo.Ping`
+   with `["Hello from jank-qt"]`. The AOT D-Bus integration test also reported
+   `D-Bus monitor test passed`.
 
 The test runner requires an explicit success marker because this jank build
 can print an uncaught exception and nevertheless exit zero.

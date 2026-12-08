@@ -1,10 +1,9 @@
 #pragma once
 #include "kernel.hpp"
-#include "dbus_receiver.hpp"
 #include <QDBusConnection>
 #include <QDBusError>
 #include <QDateTime>
-#include "jqt_dbus_moc.hpp"
+// Included after the moc/raw receiver declaration in dbus_monitor.jank.
 
 inline void JqtBusReceiver::receive(QDBusMessage const &message)
 {

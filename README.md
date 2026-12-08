@@ -17,7 +17,9 @@ JIT/AOT findings, live-redefinition example, and limitations.
 Run `./dev dbus-monitor` for a QtDBus session-bus signal viewer with nREPL,
 filtering, pause/clear controls, and a **Send demo signal** button. Qt6DBus
 and Qt's `moc` must be installed (provided by Qt base in devenv). The optional
-bridge is separate from the fixed Widgets kernel; only this demo uses moc.
+bridge is separate from the fixed Widgets kernel. Its receiver is declared
+with `moc/raw` directly in `dbus_monitor.jank`; no generated header or separate
+moc build step is needed.
 Standalone: `./run dbus-monitor`.
 
 Connect to its printed nREPL port and evaluate forms individually:

@@ -12,8 +12,7 @@ elif [[ -z ${JQT_NIX_ENV:-} && -x target/jank-sys/bin/jank ]]; then
   JANK=$PWD/target/jank-sys/bin/jank
 fi
 qt_modules=(Qt6Widgets)
-extra_includes=()
-[[ $name != dbus-monitor ]] || source ./dbus-flags.sh
+[[ $name != dbus-monitor ]] || qt_modules+=(Qt6DBus)
 flags=()
 for f in $(pkg-config --cflags --libs "${qt_modules[@]}"); do
   case $f in
@@ -23,5 +22,5 @@ for f in $(pkg-config --cflags --libs "${qt_modules[@]}"); do
 done
 lib_flags=()
 [[ -n ${JQT_NIX_ENV:-} ]] || lib_flags=(-L /usr/lib64)
-exec "$JANK" "${flags[@]}" -I src "${extra_includes[@]}" "${lib_flags[@]}" --module-path src:examples:test \
+exec "$JANK" "${flags[@]}" -I src "${lib_flags[@]}" --module-path src:examples:test \
   run-main "jank-qt.dev-$name"

@@ -1,8 +1,22 @@
 (ns jank-qt.dbus-monitor
   "Live session-bus signals. Redefine format-event or receive! without reconnecting."
   (:require [jank-qt.core :as qt]
-            [clojure.string :as str])
-  (:include "jank_qt/dbus.hpp"))
+            [clojure.string :as str]
+            [jank-qt.moc :as moc]))
+
+(moc/raw "
+#include <QObject>
+#include <QDBusMessage>
+class JqtBusReceiver final : public QObject {
+  Q_OBJECT
+public slots:
+  void receive(QDBusMessage const &message);
+};
+// Keep the slot definition in the same JIT unit as its generated meta-object.
+#ifndef Q_MOC_RUN
+#include <jank_qt/dbus.hpp>
+#endif
+")
 
 (defonce events (atom []))
 (defonce controls (atom nil))
