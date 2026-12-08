@@ -168,7 +168,12 @@ namespace jqt
     if(!o) return 0;
     if(parent)
     {
-      if(auto *w{ qobject_cast<QWidget *>(o) }) w->setParent(qobject_cast<QWidget *>(p));
+      if(auto *w{ qobject_cast<QWidget *>(o) })
+      {
+        auto *pw{ qobject_cast<QWidget *>(p) };
+        if(!pw) { delete o; throw std::runtime_error{ "jank-qt: widget parent is not a widget" }; }
+        w->setParent(pw);
+      }
       else o->setParent(p);
     }
     return id_of(o);
@@ -343,8 +348,9 @@ namespace jqt
   }
   inline bool layout_add(long long parent, long long child, int stretch, int row, int col)
   {
-    auto *l{ widget(parent)->layout() };
+    auto *p{ qobject_cast<QWidget *>(object(parent)) };
     auto *w{ qobject_cast<QWidget *>(object(child)) };
+    auto *l{ p ? p->layout() : nullptr };
     if(!l || !w) return false;
     if(auto *g{ qobject_cast<QGridLayout *>(l) }) g->addWidget(w, row, col);
     else if(auto *b{ qobject_cast<QBoxLayout *>(l) }) b->addWidget(w, stretch);

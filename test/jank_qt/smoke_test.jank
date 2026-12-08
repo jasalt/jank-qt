@@ -58,6 +58,13 @@
                          (some? (thrown (fn [] (qt/make :QWidget {:layout :typo} w)))))
                   (cpp/jqt.drain_deletes)
                   (check "failed make cleans up" before (qt/children w)))
+                (let [timer (qt/make :QTimer {} w)
+                      child (qt/make :QTimer {} timer)]
+                  (check "QObject parenting" timer (:parent (qt/info child)))
+                  (check "widget rejects QObject parent" true
+                         (some? (thrown (fn [] (qt/make :QWidget {} timer)))))
+                  (check "explicit add rejects non-widget parent" true
+                         (some? (thrown (fn [] (qt/add! timer child))))))
                 (check "invalid parent throws" true
                        (some? (thrown (fn [] (qt/make :QWidget {} 999999))))))
            #(let [seen (atom [])]
