@@ -19,8 +19,11 @@
 (defonce nrepl-start (atom nil))
 
 (defn print-error [e ctx]
-  (println (str "jank-qt: " (if (:id ctx) (str "handler " (:signal ctx) " on #" (:id ctx)) (:context ctx))
-                " threw: " (or (ex-message e) (pr-str e)) " " (pr-str (ex-data e)))))
+  (let [where (if-let [id (:id ctx)]
+                (str "handler " (:signal ctx) " on #" id)
+                (:context ctx))]
+    (println (str "jank-qt: " where " threw: " (or (ex-message e) (pr-str e))
+                  " " (pr-str (ex-data e))))))
 (reset! on-error print-error)
 
 (defn- await [p]
@@ -134,10 +137,6 @@
 
 (defn stop! [] (gui #(cpp/jqt.quit)) nil)
 (def quit! stop!)
-
-(defn- ensure-object! [id]
-  (when-not (cpp/jqt.alive (cpp/cast cpp/long id))
-    (throw (ex-info "jank-qt: dead or unknown object" {:id id}))))
 
 (defn- class-spec [class]
   (or (clojure.core/get @class-cache class)

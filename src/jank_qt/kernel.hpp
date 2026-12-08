@@ -45,7 +45,6 @@
 #include <cstring>
 #include <exception>
 #include <iostream>
-#include <mutex>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -353,10 +352,8 @@ namespace jqt
     return true;
   }
 
-  inline std::mutex post_mutex;
   inline bool post(long long job, int delay)
   {
-    std::lock_guard lock{ post_mutex };
     if(!qApp) return false;
     return QMetaObject::invokeMethod(qApp, [job, delay] {
       auto run{ [job] { guard([job] { call_var("run-job!", make_box(job)); }, "job"); } };
