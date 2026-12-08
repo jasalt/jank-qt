@@ -148,16 +148,16 @@
                      [(keyword (c/kebab (cpp/jqt.prop_name id i)))
                       (keyword (cpp/jqt.prop_kind id i))
                       (cpp/jqt.prop_writable id i)])
-                signals (reduce (fn [out i]
-                                  (if-let [info (cpp/jqt.signal_info id i)]
-                                    (let [[_ signature params] info]
-                                      (update out (keyword (c/kebab (first info)))
-                                              (fnil conj []) {:index i :signature signature :params params}))
-                                    out)) {} (range (cpp/jqt.method_count id)))
+                sigs (for [i (range (cpp/jqt.method_count id))
+                           :let [info (cpp/jqt.signal_info id i)] :when info
+                           :let [[n signature params] info]]
+                       {:name (keyword (c/kebab n)) :index i :signature signature :params params})
                 spec {:class class
                       :props (into {} (map (fn [[k kind _]] [k kind]) ps))
                       :read-only (set (keep (fn [[k _ w]] (when-not w k)) ps))
-                      :signals signals}]
+                      ;; keyword -> overloads, fewest params first
+                      :signals (update-vals (group-by :name sigs) #(vec (sort-by (comp count :params) %)))
+                      :signal-names (into {} (map (juxt :index :name) sigs))}]
             (swap! class-cache assoc class spec)
             spec)
           (finally (cpp/jqt.destroy id))))))
@@ -170,9 +170,7 @@
   (gui #(let [spec (class-spec (class-name cls-or-id))]
           {:class (:class spec)
            :props (reduce (fn [m k] (assoc m k :read-only)) (:props spec) (:read-only spec))
-           :signals (into {} (map (fn [[k overloads]]
-                                           [k (mapv keyword (:params (first (sort-by (fn [m] (count (:params m))) overloads))))])
-                                 (:signals spec)))})))
+           :signals (update-vals (:signals spec) (fn [[m]] (mapv keyword (:params m))))})))
 
 (defn- property! [id k]
   (let [spec (object-spec id) kind (get-in spec [:props k])]
@@ -219,17 +217,19 @@
         (bad-value! class k v)))
     nil))
 
-(defn set! [id k-or-props & [value]]
-  (gui #(if (map? k-or-props)
-          (doseq [[k v] (sort-by (comp str key) k-or-props)] (write-one! id k v false))
-          (write-one! id k-or-props value false)))
+(defn- write! [id props quiet]
+  (gui #(doseq [[k v] (sort-by (comp str key) props)] (write-one! id k v quiet)))
   nil)
 
-(defn set-quiet! [id k-or-props & [value]]
-  (gui #(if (map? k-or-props)
-          (doseq [[k v] (sort-by (comp str key) k-or-props)] (write-one! id k v true))
-          (write-one! id k-or-props value true)))
-  nil)
+(defn set!
+  "Set one property, or a map of properties in key order. Signals fire as in Qt."
+  ([id props] (write! id props false))
+  ([id k v] (write! id {k v} false)))
+
+(defn set-quiet!
+  "Like set!, under a QSignalBlocker."
+  ([id props] (write! id props true))
+  ([id k v] (write! id {k v} true)))
 
 (defn add!
   ([parent child] (add! parent child {}))
@@ -291,8 +291,7 @@
 (defn- resolve-signal [id signal]
   (let [spec (object-spec id) overloads (get-in spec [:signals signal])]
     (if (keyword? signal)
-      (when-let [choices (seq overloads)]
-        (first (sort-by #(count (:params %)) choices)))
+      (first overloads)
       (first (for [[_ choices] (:signals spec) choice choices
                    :when (= signal (:signature choice))] choice)))))
 
@@ -313,9 +312,6 @@
 
 (defn handlers [id]
   (gui #(if-not (cpp/jqt.alive id) {}
-          (into {} (for [[_ choices] (:signals (object-spec id))
-                       choice choices
-                       :when (get-in @live-handlers [id (:index choice)])]
-                   [(keyword (c/kebab (subs (:signature choice) 0
-                                            (str/index-of (:signature choice) "("))))
-                    (get-in @live-handlers [id (:index choice)])])))))
+          (let [names (:signal-names (object-spec id))]
+            (into {} (for [[index f] (clojure.core/get @live-handlers id)]
+                       [(names index) f]))))))
