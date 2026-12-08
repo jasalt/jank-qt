@@ -19,8 +19,8 @@
 (defonce nrepl-start (atom nil))
 
 (defn print-error [e ctx]
-  (println "jank-qt: handler" (:signal ctx) "on" (when-let [id (:id ctx)] (str "#" id))
-           "threw:" (or (ex-message e) (pr-str e)) (pr-str (ex-data e))))
+  (println (str "jank-qt: " (if (:id ctx) (str "handler " (:signal ctx) " on #" (:id ctx)) (:context ctx))
+                " threw: " (or (ex-message e) (pr-str e)) " " (pr-str (ex-data e)))))
 (reset! on-error print-error)
 
 (defn- await [p]
@@ -35,7 +35,7 @@
         job (fn [] (deliver p (try [:ok (f)]
                                   (catch cpp/jank.runtime.object_ref e [:err e])
                                   (catch cpp/jank.error_ref _ [:err (ex-info "jank-qt: jank runtime error on GUI thread" {:kind :jank-error})])
-                                  (catch cpp/std.exception _ [:err (ex-info "jank-qt: C++ exception on GUI thread" {:kind :exception})]))))
+                                  (catch cpp/std.exception e [:err (ex-info (cpp/.what e) {:kind :exception})]))))
         id (swap! last-job inc)]
     (swap! pending assoc id job)
     (when-not (cpp/jqt.post (cpp/cast cpp/long id) 0)
@@ -78,10 +78,12 @@
   (swap! live-handlers dissoc id)
   nil)
 
-(defn callback-error! [value kind message ctx]
+(defn callback-error! [value kind message ctx id]
   (when-not (= :quit @callback-mode)
     (@on-error (if (= "value" kind) value (ex-info message {:kind (keyword kind)}))
-               (merge {:kind (keyword kind)} (if (map? ctx) ctx {:context ctx})))
+               (if (pos? id)
+                 {:kind (keyword kind) :id id :signal (keyword (c/kebab ctx))}
+                 {:kind (keyword kind) :context ctx}))
     true))
 
 (defn- prepare! [opts]

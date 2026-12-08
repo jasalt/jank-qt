@@ -93,19 +93,19 @@ namespace jqt
   }
 
   inline bool report_error(object_ref value, char const *kind, std::string const &what,
-                           char const *ctx)
+                           char const *ctx, long long id)
   {
     try
     {
       return jank::runtime::truthy(call_var("callback-error!", value, make_box(kind),
-                                           make_box(what.c_str()), make_box(ctx)));
+                                           make_box(what.c_str()), make_box(ctx), make_box(id)));
     }
     catch(...) { std::cerr << "jank-qt: on-error threw: " << what << std::endl; }
     return false;
   }
 
   template <typename F>
-  void guard(F &&f, char const *ctx = "callback")
+  void guard(F &&f, char const *ctx, long long id = 0)
   {
     try { f(); }
     catch(...)
@@ -119,7 +119,7 @@ namespace jqt
       catch(jank::error_ref const &e) { kind = "error"; what = e->message; }
       catch(std::exception const &e) { kind = "exception"; what = e.what(); }
       catch(...) {}
-      if(report_error(value, kind, what, ctx)) return;
+      if(report_error(value, kind, what, ctx, id)) return;
       if(!pending_exception) pending_exception = thrown;
       if(qApp) qApp->exit(1);
     }
@@ -308,6 +308,7 @@ namespace jqt
   private:
     void fire(QMetaMethod const &m, void **args)
     {
+      auto const name{ m.name() };
       guard([&] {
         native_persistent_vector values;
         for(int i{}; i < m.parameterCount(); ++i)
@@ -323,7 +324,7 @@ namespace jqt
         }
         call_var("dispatch!", make_box(id), make_box(m.methodIndex()),
                  make_box<persistent_vector>(values));
-      }, "signal");
+      }, name.constData(), id);
     }
     long long id;
     std::vector<QMetaMethod> wired;

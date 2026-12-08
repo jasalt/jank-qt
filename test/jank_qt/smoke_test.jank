@@ -87,7 +87,8 @@
            #(do (reset! qt/on-error (fn [e ctx] (swap! errors conj [(ex-message e) ctx])))
                 (qt/on! button :clicked (fn [] (throw (ex-info "boom" {:demo true}))))
                 (cpp/jqt_test.click (cpp/cast cpp/long button))
-                (check "error isolation" "boom" (ffirst @errors)))
+                (check "error isolation" "boom" (ffirst @errors))
+                (check "error context" [button :clicked] ((juxt :id :signal) (second (first @errors)))))
            #(let [r (qt/make :QPushButton {} (:w @state))]
               (qt/on! r :clicked (fn []))
               (qt/destroy! r)
@@ -97,6 +98,7 @@
               (check "destruction forgets handlers" false (contains? (qt/handlers r) :clicked)))
            #(let [r (:r @state)]
               (future (dotimes [i 100] (qt/set! r :value i) (qt/get r :value))
+                      (swap! state assoc :dead-msg (ex-message (thrown (fn [] (qt/get 999999 :text)))))
                       (swap! state assoc :cross (qt/get r :value))))
            #(do (qt/later! (fn [] (cpp/usleep 30000)))
                 (future
@@ -108,7 +110,8 @@
               (cpp/jqt_test.click (cpp/cast cpp/long b))
               (check "counter example" "Count: 1" (qt/get l :text))))
            #(if-let [value (:cross @state)]
-              (check "cross-thread calls" 99.0 value)
+              (do (check "cross-thread calls" 99.0 value)
+                  (check "C++ error message" "jank-qt: dead or unknown object id 999999" (:dead-msg @state)))
               :wait)]
           ran)))
      {:on-error :print})
