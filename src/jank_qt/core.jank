@@ -30,17 +30,21 @@
             (>= (#'clojure.core/current-time) deadline) :jank-qt/timeout
             :else (do (cpp/usleep 1000) (recur))))))
 
+(defn- post-job! [delay-ms f]
+  (let [id (swap! last-job inc)]
+    (swap! pending assoc id f)
+    (when-not (cpp/jqt.post (cpp/cast cpp/long id) (cpp/cast cpp/int delay-ms))
+      (swap! pending dissoc id)
+      (throw (ex-info "jank-qt: no Qt application to schedule on" {})))
+    id))
+
 (defn- call-on-gui [f]
   (let [p (promise)
         job (fn [] (deliver p (try [:ok (f)]
                                   (catch cpp/jank.runtime.object_ref e [:err e])
                                   (catch cpp/jank.error_ref _ [:err (ex-info "jank-qt: jank runtime error on GUI thread" {:kind :jank-error})])
                                   (catch cpp/std.exception e [:err (ex-info (cpp/.what e) {:kind :exception})]))))
-        id (swap! last-job inc)]
-    (swap! pending assoc id job)
-    (when-not (cpp/jqt.post (cpp/cast cpp/long id) 0)
-      (swap! pending dissoc id)
-      (throw (ex-info "jank-qt: no Qt application to schedule on" {})))
+        id (post-job! 0 job)]
     (let [result (await p)]
       (if (= :jank-qt/timeout result)
         (do (swap! pending dissoc id)
@@ -62,12 +66,8 @@
   "Run f asynchronously on the GUI thread, now or after delay-ms."
   ([f] (later! 0 f))
   ([delay-ms f]
-   (let [id (swap! last-job inc)]
-     (swap! pending assoc id f)
-     (when-not (cpp/jqt.post (cpp/cast cpp/long id) (cpp/cast cpp/int delay-ms))
-       (swap! pending dissoc id)
-       (throw (ex-info "jank-qt: no running Qt application" {})))
-     nil)))
+   (post-job! delay-ms f)
+   nil))
 
 (defn dispatch! [id method-index args]
   (when-let [f (get-in @live-handlers [id method-index])]
