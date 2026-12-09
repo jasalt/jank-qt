@@ -80,6 +80,11 @@ back to the base implementation when a handler is unbound, returns `:default`
 or throws. The paint widget and list model are built on it. See
 [the widget guide](docs/qt-api/widget.md).
 
+`(jank-qt.class/defclass Pad {:backend :moc :extends :QWidget :overrides {…} :properties […]})`
+describes a class once as data and expands to `defwidget`, `defqobject` or
+`dynamic/define!`. A spec its backend can't build fails with the backends that
+can. See [the class guide](docs/qt-api/class.md).
+
 ## Native Qt API
 
 Methods that reflection can't reach, such as `QComboBox::addItem`, enums and

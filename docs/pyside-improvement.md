@@ -267,6 +267,11 @@ explicit backend:
 When a spec asks for something its backend can't do, it fails with an error
 naming the backend that can. Capabilities are visible, not hidden.
 
+**Done:** [`jank-qt.class/defclass`](qt-api/class.md) takes one data spec and
+expands to `defwidget`, `defqobject` (now with `extends`/`override`) or
+`dynamic/define!`. `:generated` is limited to the bases `defwidget` supports,
+not "any public class": each base needs its curated override entries.
+
 ## Phase 4: tasks and asynchronous resources
 
 **Done:** [`jank-qt.task`](qt-api/threads.md#jank-qttask) (`start!`, `latest`/`run!`,
@@ -375,6 +380,6 @@ Implicit conversion is for ergonomics, not for inner loops.
 | 1 | Conversions and native resources | done: values, [resources](qt-api/resource.md) (E1), jank values in `QVariant` (E2) |
 | 2 | Typed interop | done; B1–B6 baselines recorded (B7 waits for phase 5) |
 | 3a | Curated overrides | done: [`defwidget`](qt-api/widget.md), paint and model migrated |
-| 3b | Unified class DSL | `:moc` backend done (`defqobject` with `extends`/`override`); one spec over all three backends open |
+| 3b | Unified class DSL | done: [`defclass`](qt-api/class.md) over `:generated`, `:moc` and `:runtime` |
 | 4 | Tasks | done: [`jank-qt.task`](qt-api/threads.md#jank-qttask) |
 | 5 | Declarative UI and conveniences | planned |
