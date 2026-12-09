@@ -642,6 +642,71 @@ namespace jqt
     return true;
   }
 
+  // Declarative trees (jank-qt.ui).
+  inline void reparent(long long id, long long parent)
+  {
+    auto *o{ object(id) };
+    auto *p{ object(parent) };
+    if(auto *w{ qobject_cast<QWidget *>(o) })
+    {
+      auto *pw{ qobject_cast<QWidget *>(p) };
+      if(!pw) throw std::runtime_error{ "jank-qt: widget parent is not a widget" };
+      w->setParent(pw);
+    }
+    else o->setParent(p);
+  }
+  inline bool has_layout(long long id)
+  {
+    auto *w{ qobject_cast<QWidget *>(object(id)) };
+    return w && w->layout();
+  }
+  inline bool grid_add(long long parent, long long child, int row, int col, int rows, int cols)
+  {
+    auto *p{ qobject_cast<QWidget *>(object(parent)) };
+    auto *w{ qobject_cast<QWidget *>(object(child)) };
+    auto *g{ p ? qobject_cast<QGridLayout *>(p->layout()) : nullptr };
+    if(!g || !w) return false;
+    g->removeWidget(w); // moving within the grid
+    g->addWidget(w, row, col, rows, cols);
+    return true;
+  }
+  // Index of child in parent's box layout, or -1.
+  inline int layout_index(long long parent, long long child)
+  {
+    auto *p{ qobject_cast<QWidget *>(object(parent)) };
+    auto *w{ qobject_cast<QWidget *>(object(child)) };
+    auto *l{ p ? p->layout() : nullptr };
+    return l && w ? l->indexOf(w) : -1;
+  }
+  // Move child to position index of parent's box layout.
+  inline bool layout_insert(long long parent, long long child, int index, int stretch)
+  {
+    auto *p{ qobject_cast<QWidget *>(object(parent)) };
+    auto *w{ qobject_cast<QWidget *>(object(child)) };
+    auto *b{ p ? qobject_cast<QBoxLayout *>(p->layout()) : nullptr };
+    if(!b || !w) return false;
+    b->removeWidget(w);
+    b->insertWidget(index, w, stretch);
+    return true;
+  }
+  // Take child out of parent's layout and hide it, ahead of deleteLater.
+  inline void layout_remove(long long parent, long long child)
+  {
+    auto *p{ qobject_cast<QWidget *>(object(parent)) };
+    auto *w{ qobject_cast<QWidget *>(object(child)) };
+    if(!w) return;
+    if(p && p->layout()) p->layout()->removeWidget(w);
+    w->hide();
+  }
+  inline void layout_config(long long id, int spacing, int left, int top, int right, int bottom)
+  {
+    auto *w{ qobject_cast<QWidget *>(object(id)) };
+    auto *l{ w ? w->layout() : nullptr };
+    if(!l) throw std::runtime_error{ "jank-qt: object has no layout" };
+    if(spacing >= 0) l->setSpacing(spacing);
+    if(left >= 0) l->setContentsMargins(left, top, right, bottom);
+  }
+
   inline bool post(long long job, int delay)
   {
     if(!qApp) return false;
