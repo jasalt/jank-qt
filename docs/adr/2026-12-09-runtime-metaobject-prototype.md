@@ -17,36 +17,64 @@ as PySide, but is not a PySide implementation or a general Qt binding.
 
 ## Prototype scope
 
-- Runtime `define!` accepts a class-name string and data describing typed
-  signals and void slots.
-- Supported arguments: int, double, bool and QString.
-- Signals occupy the first local method indexes; slots follow. Signal calls
-  use `QMetaObject::activate`; slots convert native arguments and resolve a
-  fully-qualified jank handler symbol at call time.
-- Slots receive the object handle followed by arguments. Native callbacks use
-  the kernel exception boundary; Qt retains no jank objects.
+- `define!` accepts a class-name string and data describing signals, stored
+  properties, slots and invokable methods; it returns the class keyword.
+- Supported values: int, double, bool and QString.
+- Signals occupy the first local method indexes (Qt requires this); slots and
+  methods follow. Signals use `QMetaObject::activate`; slots/methods convert
+  native arguments and resolve a jank handler var at call time.
+- Stored properties live per instance as QVariants. Writes compare before
+  storing and emit NOTIFY only on change; reset restores the default. NOTIFY
+  signals are generated or reuse compatible declared signals.
+- Typed method results are converted back into Qt's return slot.
+- Handlers receive the object handle followed by arguments. Native callbacks
+  use the kernel exception boundary; Qt retains no jank objects.
 - Factory registration uses a native callable capturing shared class metadata,
-  supplementing the fixed widget whitelist. Existing `qt/make`, introspection,
-  signal connection and ownership APIs work unchanged.
-- Exact-signature invocation reuses the primitive invocation helper introduced
-  for the moc DSL, but **does not require the moc jank namespace**.
-- Class shapes are immutable. Identical definitions are no-ops; changed shapes
-  require a restart. No live mutation of indexes or existing connections.
+  so `qt/make`, introspection, property and signal APIs work unchanged.
 - All definition and object operations use the existing GUI-thread gateway.
+
+## Review findings (revision 2)
+
+The first prototype was reviewed and revised:
+
+- `qt_metacall` returned the unadjusted index for non-invoke calls and did not
+  handle property calls; it now follows moc's chaining contract for every call
+  kind it understands.
+- Signals and slots shared one handler vector without enforcing Qt's
+  signals-first ordering; ordering is now enforced when building.
+- Names shadowing inherited QObject members (`destroyed`, `objectName`) were
+  accepted and silently produced ambiguous metadata; they are rejected.
+- A dangling half-built definition could remain after a failure inside
+  `finish`; building state is now separate from published definitions.
+- Shape changes required a process restart. That stays the default, but opt-in
+  **versioned classes** are now feasible and implemented (below).
+- Stored properties and typed results were listed as deferred but are a small,
+  well-defined extension of the same dispatch; both are now implemented.
+- Test failures inside Qt setup could hang the event loop because jank's
+  `catch :default` does not bind the exception; tests now stop Qt explicitly.
+
+## Class shapes and versions
+
+Every built class is immutable. Identical definitions return the existing
+class; changed definitions throw by default. With `{:on-change :version}` a new
+native class (`Name_2`, …) is built and becomes current (`class-of`). Existing
+instances keep their metadata, indexes and connections, which therefore stay
+valid. Applications recreate objects to adopt the new shape; automatic
+instance migration and in-place mutation are explicitly rejected because Qt
+caches metadata and connection indexes per object.
 
 ## Deliberate limitations
 
-Stored properties, invokables, inheritance, overloads, QML, arbitrary types,
-queued cross-thread method invocation and class replacement are not included.
-Inherited QObject properties still work. Application state in the demo is a
-jank atom, not a generated property. Runtime construction does not by itself
-provide dependency tracking or safe shape hot reload.
+Inheritance (always QObject), widget base classes, overloads, QML, enums,
+bindable properties, arbitrary types and custom converters are not included.
+Runtime classes are not QMetaType-registered, so their pointers cannot be
+signal/slot argument types. Calls are synchronous through the GUI-thread
+gateway; queued cross-thread invocation is not exposed.
 
-Definitions and their metadata stay registered for the process lifetime.
+Definitions and old versions stay registered for the process lifetime.
 Classes must have globally unique native names; Q-prefixed names are reserved
 by this experimental API. Dynamic class names must not collide with raw or
-moc-generated declarations. Failed construction is rolled back before factory
-publication.
+moc-generated declarations.
 
 ## Private API cost
 
@@ -69,16 +97,19 @@ compile requirements and lifecycle behavior.
 ## Validation
 
 Verified on Qt 6.11.2 in both JIT and AOT with `JQT_MOC=/nonexistent/moc`:
-class registration, reflective signal discovery, typed emission and slot calls,
-live handler replacement, invalid/changed definition rejection, disconnect and
-parent-owned destruction. Existing raw moc and DSL regressions remain green.
+class registration, introspection, typed properties (defaults, NOTIFY equality
+guard, quiet writes, reset, wrong-type rejection, custom NOTIFY), signals,
+slots, typed method results and invalid results, live handler replacement,
+error reporting, invalid and conflicting definitions, versioned shapes with
+old instances intact, disconnect and parent-owned destruction. Existing raw moc
+and DSL regressions remain green.
 
 Private-header tests are opt-in: `JQT_TEST_DYNAMIC=1 ./run-tests`.
 
 ## Next decisions
 
-Evaluate dynamic property dispatch and notification separately, using the
-moc-backed property implementation as a behavioral baseline. Before class
-shape changes, design versioned definitions, cache keys, instance migration
-policy and connection validity. Do not equate dynamic metadata with safe
-in-place class mutation.
+Decide whether the runtime backend should become the implementation behind a
+`defqobject`-style macro, with moc as the fallback for platforms without
+private headers. Evaluate atom-backed or reactive properties separately.
+QML and widget base classes need a different native instance per base class
+and are out of scope for this prototype.

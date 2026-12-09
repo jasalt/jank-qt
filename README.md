@@ -41,9 +41,10 @@ Raw examples remain available for comparison and custom native integrations.
 
 `./dev dynamic-demo` (or `./run dynamic-demo`) is a clearly separate
 PySide-style runtime metadata prototype. `jank-qt.dynamic/define!` accepts
-signals and slots as runtime data, without moc or per-class C++ generation.
-It requires matching **Qt private development headers** and currently has no
-stored-property support or class-shape hot reload. See
+properties, signals, slots and typed methods as runtime data, without moc or
+per-class C++ generation. Changed shapes can be built as new immutable class
+versions; live instances are never mutated. It requires matching **Qt private
+development headers**. See
 [the runtime backend guide](docs/qt-api/dynamic.md) and
 [ADR](docs/adr/2026-12-09-runtime-metaobject-prototype.md).
 Run its optional tests with `JQT_TEST_DYNAMIC=1 ./run-tests`.

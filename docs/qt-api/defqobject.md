@@ -175,10 +175,10 @@ AOT/JIT caching still follows jank's normal rules.
 - `src/jank_qt/kernel.hpp`: additive custom factory registry.
 
 `defqobject` currently emits C++ and calls moc; it is **not** a dynamic
-PySide-style binding. The separate [runtime prototype](dynamic.md) now explores declaring meta-objects
-without moc (signals and slots only so far). That experiment must still solve native indexes, ownership,
-thread affinity, connection safety and class-shape changes. Runtime generation
-does not automatically make changing a live class safe.
+PySide-style binding. The separate [runtime prototype](dynamic.md) declares properties, signals,
+slots and methods without moc. It handles shape changes by building new
+immutable class versions rather than changing live classes; runtime generation
+does not make in-place class mutation safe.
 
 See the [ADR](../adr/2026-12-09-defqobject-moc-backed-qobject-dsl.md) and
 [raw moc guide](moc.md).

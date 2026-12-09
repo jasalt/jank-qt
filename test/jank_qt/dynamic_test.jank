@@ -5,46 +5,157 @@
 
 (defonce received (atom nil))
 (defn receive! [self & args] (reset! received [self (vec args)]))
+(defn echo [_ s b x n] (str s "/" b "/" x "/" n))
+(defn half [_ x] (/ x 2.0))
+(defn boom [_] (throw (ex-info "handler boom" {})))
+(defn wrong [_] "not an int")
 (defn rejects? [f] (try (f) false (catch :default _ true)))
 
+(defn validation-tests []
+  (doseq [spec [{:bogus []}
+                {:signals [{:name "x" :params [:unknown]}]}
+                {:signals [{:name "bad name"}]}
+                {:slots [{:name "s" :handler 'unqualified}]}
+                {:slots [{:name "s" :handler 'a/b :result :map}]}
+                {:properties [{:name "p" :type :int :default "x"}]}
+                {:properties [{:name "p" :type :int :default 2147483648}]}
+                {:properties [{:name "p" :type :int :notify "n"}]
+                 :signals [{:name "n" :params [:string]}]}
+                {:signals [{:name "same"}] :slots [{:name "same" :handler 'a/b}]}
+                ;; inherited QObject member names
+                {:signals [{:name "destroyed"}]}
+                {:properties [{:name "objectName" :type :string}]}]]
+    (assert (rejects? #(d/define! "Bad" spec)) (pr-str spec)))
+  (assert (rejects? #(d/define! "QBad" {})))
+  (assert (nil? (d/class-of "Bad"))))
+
+(defn property-tests [w]
+  (let [cls (d/define! "RuntimeProps"
+              {:properties [{:name "title" :type :string :default "hello"}
+                            {:name "ratio" :type :double :default 1.5}
+                            {:name "enabled" :type :bool}
+                            {:name "count" :type :int :notify "tick"}]
+               :signals [{:name "tick"}]})
+        o (qt/make cls {:ratio 2.5} w)
+        titles (atom []) ticks (atom 0)]
+    (assert (= {:title :string :ratio :real :enabled :bool :count :int}
+               (select-keys (:props (qt/describe o)) [:title :ratio :enabled :count])))
+    (assert (= ["hello" 2.5 false 0]
+               (mapv #(qt/get o %) [:title :ratio :enabled :count])))
+    (qt/on! o :title-changed #(swap! titles conj %))
+    (qt/on! o :tick #(swap! ticks inc))
+    (qt/set! o :title "λ")
+    (qt/set! o :title "λ") ; equal: no NOTIFY
+    (qt/set-quiet! o :title "quiet")
+    (assert (= ["λ"] @titles))
+    (assert (= "quiet" (qt/get o :title)))
+    (qt/set! o :title nil) ; reset to default
+    (assert (= ["λ" "hello"] @titles))
+    (qt/set! o :count 3)
+    (assert (= 1 @ticks))
+    (assert (rejects? #(qt/set! o :count "three")))
+    (assert (= 3 (qt/get o :count)))
+    ;; Inherited QObject properties keep working.
+    (qt/set! o :object-name "props")
+    (assert (= o (qt/find w "props")))))
+
+(defn method-tests [w]
+  (let [cls (d/define! "RuntimeTypes"
+              {:signals [{:name "payload" :params [:string :bool :double :int]}]
+               :slots [{:name "receive" :params [:string :bool :double :int]
+                        :handler #'receive!}
+                       {:name "fail" :handler #'boom}]
+               :methods [{:name "echo" :params [:string :bool :double :int]
+                          :result :string :handler #'echo}
+                         {:name "half" :params [:int] :result :double
+                          :handler 'jank-qt.dynamic-test/half}
+                         {:name "wrong" :result :int :handler #'wrong}]})
+        o (qt/make cls {} w)
+        values (atom nil)]
+    (qt/on! o :payload (fn [& args] (reset! values (vec args))))
+    (d/emit! o "payload(QString,bool,double,int)" "λ" true 2.5 4)
+    (assert (= ["λ" true 2.5 4] @values))
+    (assert (nil? (d/invoke! o "receive(QString,bool,double,int)" "slot" false 3.5 5)))
+    (assert (= [o ["slot" false 3.5 5]] @received))
+    (assert (= "s/true/1.5/2" (d/invoke! o "echo(QString,bool,double,int)" "s" true 1.5 2)))
+    (assert (= 3.5 (d/invoke! o "half(int)" 7)))
+    (assert (rejects? #(d/invoke! o "half(int)" "seven")))
+    (assert (rejects? #(d/invoke! o "missing()")))
+    (assert (rejects? #(d/emit! o "receive(QString,bool,double,int)" "x" true 1 2)))
+    (let [errors (atom []) reporter @qt/on-error]
+      (try
+        (reset! qt/on-error (fn [e ctx] (swap! errors conj [(ex-message e) (:id ctx)])))
+        (d/invoke! o "fail()")
+        (assert (= [["handler boom" o]] @errors))
+        ;; Wrong handler result: reported, caller gets the type default.
+        (assert (= 0 (d/invoke! o "wrong()")))
+        (assert (= 2 (count @errors)))
+        (finally (reset! qt/on-error reporter))))
+    (qt/off! o :payload)
+    (d/emit! o "payload(QString,bool,double,int)" "ignored" false 0 0)
+    (assert (= ["λ" true 2.5 4] @values))))
+
+(defn version-tests [w]
+  (let [v1 (d/define! "Versioned" {:properties [{:name "a" :type :int :default 1}]})
+        old (qt/make v1 {} w)]
+    (assert (= :Versioned v1 (d/define! "Versioned" {:properties [{:name "a" :type :int :default 1}]})))
+    (assert (rejects? #(d/define! "Versioned" {:properties [{:name "b" :type :int}]})))
+    (let [v2 (d/define! "Versioned" {:properties [{:name "a" :type :int :default 1}
+                                                   {:name "b" :type :string :default "new"}]}
+               {:on-change :version})
+          new (qt/make v2 {} w)]
+      (assert (= :Versioned_2 v2 (d/class-of "Versioned")))
+      (assert (= "new" (qt/get new :b)))
+      ;; The existing instance keeps its immutable metadata.
+      (assert (= "Versioned" (:class (qt/info old))))
+      (assert (= 1 (qt/get old :a)))
+      (assert (rejects? #(qt/get old :b))))))
+
+(defn- checked
+  "Run f; a failure stops Qt so the outer assertion reports it, not a hang."
+  [f]
+  (try (f)
+       ;; jank's catch :default does not bind the exception; catch both kinds.
+       (catch cpp/jank.runtime.object_ref e
+         (println "dynamic test failed:" (or (ex-message e) (pr-str e)))
+         (qt/stop!))
+       (catch cpp/std.exception e
+         (println "dynamic test failed:" (cpp/.what e))
+         (qt/stop!))))
+
+(defn- demo-tests []
+  (let [c @demo/counter]
+    (assert (= :RuntimeCounter (d/define! "RuntimeCounter" demo/spec)))
+    (assert (rejects? #(d/define! "RuntimeCounter" {})))
+    (assert (= "RuntimeCounter" (:class (qt/info c))))
+    (demo/advance!)
+    (assert (= 1 (qt/get c :value)))
+    (assert (= "Runtime property: 1, scaled(10): 10" (qt/get @demo/label :text)))
+    (let [old @#'demo/advance-counter!]
+      (try
+        (alter-var-root #'demo/advance-counter!
+          (fn [_] (fn [self] (qt/set! self :value 99))))
+        (demo/advance!)
+        (assert (= "Runtime property: 99, scaled(10): 990" (qt/get @demo/label :text)))
+        (finally (alter-var-root #'demo/advance-counter! (fn [_] old)))))))
+
+(defn- all-tests [passed]
+  (let [w (demo/ui) c @demo/counter]
+    (demo-tests)
+    (property-tests w)
+    (method-tests w)
+    (version-tests w)
+    (qt/destroy! w)
+    (qt/later! 0 (fn []
+                   (checked (fn []
+                              (assert (not (qt/alive? c)))
+                              (reset! passed true)
+                              (qt/stop!)))))))
+
 (defn -main [& _]
+  (validation-tests)
   (let [passed (atom false)]
-    (qt/run!
-      (fn []
-        (let [w (demo/ui) c @demo/counter]
-          (d/define! "RuntimeCounter" demo/spec)
-          (assert (rejects? #(d/define! "RuntimeCounter" {})))
-          (assert (rejects? #(d/define! "Bad" {:properties []})))
-          (assert (rejects? #(d/define! "Bad" {:signals [{:name "x" :params [:unknown]}]})))
-          (assert (= "RuntimeCounter" (:class (qt/info c))))
-          (assert (contains? (:signals (qt/describe c)) :changed))
-          (demo/advance!)
-          (assert (= "Runtime signal: 1" (qt/get @demo/label :text)))
-          (let [old @#'demo/advance-counter!]
-            (try
-              (alter-var-root #'demo/advance-counter!
-                (fn [_] (fn [self] (d/emit! self "changed(int)" 99))))
-              (demo/advance!)
-              (assert (= "Runtime signal: 99" (qt/get @demo/label :text)))
-              (finally (alter-var-root #'demo/advance-counter! (fn [_] old)))))
-          (d/define! "RuntimeTypes"
-            {:signals [{:name "payload" :params [:string :bool :double :int]}]
-             :slots [{:name "receive" :params [:string :bool :double :int]
-                      :handler 'jank-qt.dynamic-test/receive!}]})
-          (let [o (qt/make :RuntimeTypes {} w) values (atom nil)]
-            (qt/on! o :payload (fn [& args] (reset! values (vec args))))
-            (d/emit! o "payload(QString,bool,double,int)" "λ" true 2.5 4)
-            (assert (= ["λ" true 2.5 4] @values))
-            (d/invoke! o "receive(QString,bool,double,int)" "slot" false 3.5 5)
-            (assert (= [o ["slot" false 3.5 5]] @received))
-            (qt/off! o :payload)
-            (d/emit! o "payload(QString,bool,double,int)" "ignored" false 0 0)
-            (assert (= ["λ" true 2.5 4] @values)))
-          (qt/destroy! w)
-          (qt/later! 0 (fn []
-                         (assert (not (qt/alive? c)))
-                         (reset! passed true)
-                         (qt/stop!)))))
-      {:on-error :quit})
+    ;; :print so on-error tests observe handler errors.
+    (qt/run! (fn [] (checked #(all-tests passed))) {:on-error :print})
     (assert @passed)
-    (println "dynamic moc-free signals, slots and live vars passed")))
+    (println "dynamic moc-free properties, signals, methods and versions passed")))

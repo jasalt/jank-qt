@@ -47,8 +47,10 @@ namespace jqt_qobject
     throw std::runtime_error("defqobject: invalid argument for " + std::string(type.name()));
   }
 
-  // Public Qt API; deliberately direct and void-only, on the object's GUI thread.
-  inline void invoke(long long id, char const *signature, jqt::object_ref args, bool signal_only)
+  // Public Qt API; direct call on the object's GUI thread. Supported
+  // primitive results are converted back; void methods return nil.
+  inline jqt::object_ref call(long long id, char const *signature, jqt::object_ref args,
+                              bool signal_only, bool allow_result)
   {
     auto *o = jqt::object(id);
     auto const normalized = QMetaObject::normalizedSignature(signature);
@@ -57,8 +59,13 @@ namespace jqt_qobject
     auto const m = o->metaObject()->method(index);
     if(signal_only && m.methodType() != QMetaMethod::Signal)
       throw std::runtime_error("defqobject: emit! requires a signal");
-    if(m.returnMetaType().id() != QMetaType::Void)
+    auto const result_type = m.returnMetaType();
+    auto const has_result = result_type.id() != QMetaType::Void;
+    if(has_result && !allow_result)
       throw std::runtime_error("defqobject: invoke! supports only void methods");
+    if(has_result && result_type.id() != QMetaType::Int && result_type.id() != QMetaType::Double
+       && result_type.id() != QMetaType::Bool && result_type.id() != QMetaType::QString)
+      throw std::runtime_error("defqobject: unsupported result type");
     auto const values = jank::runtime::try_object<jqt::persistent_vector>(args);
     auto const count = m.parameterCount();
     if(count > 10 || values->count() != static_cast<size_t>(count))
@@ -71,9 +78,18 @@ namespace jqt_qobject
       storage[i] = argument(values->data[i], m.parameterMetaType(i));
       call[i] = QGenericArgument{types[i].constData(), storage[i].constData()};
     }
-    if(!m.invoke(o, Qt::DirectConnection, QGenericReturnArgument{},
+    QVariant result{ result_type };
+    QGenericReturnArgument ret{};
+    if(has_result) ret = QGenericReturnArgument{ result_type.name(), result.data() };
+    if(!m.invoke(o, Qt::DirectConnection, ret,
                  call[0], call[1], call[2], call[3], call[4],
                  call[5], call[6], call[7], call[8], call[9]))
       throw std::runtime_error("defqobject: Qt method invocation failed");
+    return has_result ? jqt::to_jank(result) : jank::runtime::jank_nil;
+  }
+
+  inline void invoke(long long id, char const *signature, jqt::object_ref args, bool signal_only)
+  {
+    call(id, signature, args, signal_only, false);
   }
 }
