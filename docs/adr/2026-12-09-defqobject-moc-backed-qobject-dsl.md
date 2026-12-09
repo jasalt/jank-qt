@@ -152,3 +152,12 @@ its own API for declaring or changing class shapes.
 - Existing start/thread and widget smoke suites remain green.
 
 See [the API guide](../qt-api/defqobject.md) for running examples and limits.
+
+## Amendment: widget bases and overrides (phase 3b)
+
+`(extends :QWidget)` and `(override :key handler)` lift two non-goals above
+("inheritance", "custom widgets") for the bases `defwidget` supports. The
+override members, conversions and fallback come from `jank-qt.widget`'s
+registry, so the two macros can't drift. Experiment E4 confirmed that moc
+accepts these classes in JIT and AOT. Arbitrary bases, constructor code and
+uncurated virtuals remain out of scope.

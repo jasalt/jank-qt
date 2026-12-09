@@ -33,6 +33,8 @@ Both also run standalone via `./run`.
 Require `[jank-qt.moc :as moc]` and `[jank-qt.core :as qt]`. This generates a
 real moc-backed QObject, registered for the existing handle/property/signal
 API. Behavior lives in redefinable jank vars; native class shape stays fixed.
+`(extends :QWidget)` plus `(override :size-hint #'hint)` makes it a widget
+with `defwidget`'s virtual overrides and its own properties and signals.
 See [the DSL guide](docs/qt-api/defqobject.md) and
 [ADR](docs/adr/2026-12-09-defqobject-moc-backed-qobject-dsl.md).
 Raw examples remain available for comparison and custom native integrations.

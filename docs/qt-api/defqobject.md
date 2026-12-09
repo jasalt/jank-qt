@@ -44,7 +44,33 @@ this initial implementation.
 Class names are globally unique native names, not jank vars. Define each class
 in one namespace, then require that namespace elsewhere. Use an application
 prefix to avoid class-name collisions. The generated type is a final QObject
-subclass, not a QWidget.
+subclass, unless it extends a widget base (below).
+
+### Widget bases and virtual overrides
+
+`extends` picks a base that `defwidget` supports (`:QWidget`,
+`:QAbstractListModel`). `override` adds a virtual function from
+`jank-qt.widget/overrides`, with the same handlers, conversions and fallback
+rules as `defwidget`. One class then combines a native base, overrides and
+new metadata:
+
+```clojure
+(moc/defqobject Pad
+  (extends :QWidget)
+  (override :size-hint (fn [_] {:width 150 :height 60}))
+  (override :mouse-press-event #'press!)
+  (property presses :int {:notify pressed})
+  (signal tapped [x :int]))
+
+(defn press! [self e]
+  (qt/set! self :presses (inc (qt/get self :presses)))
+  true)
+```
+
+`(w/doc-overrides)` lists the keys. Overrides need a base other than QObject,
+and required overrides (`:row-count`, `:data` for list models) must be
+present. Override handlers may be functions or vars; slot handlers must be
+vars. Without `extends`, nothing changes.
 
 Member and argument names use C++ identifiers (`lastMessage`, not
 `last-message`). Existing Qt APIs use kebab-case keywords (`:last-message`).
