@@ -102,9 +102,10 @@ converting to nil.
 ```
 
 Each property generates native storage, getter, setter, Q_PROPERTY and NOTIFY.
-The setter returns without emitting when `old == new`. NOTIFY takes exactly
-one argument of the property's type. An explicit matching signal is reused;
-otherwise it is generated. Only `:default` and `:notify` are supported options.
+The setter returns without emitting when `old == new`. A generated NOTIFY
+takes one argument of the property's type. An explicit matching signal is
+reused if it takes no arguments or exactly the property's type (the same rule
+as `jank-qt.dynamic`); otherwise it is generated. Only `:default` and `:notify` are supported options.
 These are stored writable properties; no external atom backing, read-only
 accessors or reset methods yet.
 

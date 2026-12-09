@@ -137,16 +137,20 @@
                        (assoc d :method (identifier (second form))) d))) forms)
         props (filterv #(= :property (:kind %)) ds)
         explicit (filterv #(= :signal (:kind %)) ds)
+        ;; Same rule as jank-qt.dynamic: an explicit NOTIFY signal takes no
+        ;; arguments or exactly the property's type.
         signals (reduce (fn [ss p]
                           (let [matching (filter #(= (:notify p) (:name %)) ss)]
                             (if (seq matching)
                               (do (when-not (and (= 1 (count matching))
-                                                 (= [(:type p)] (mapv :type (:params (first matching)))))
-                                    (fail! "NOTIFY signal must have exactly the property's type" {:property (:name p)}))
+                                                 (contains? #{[] [(:type p)]}
+                                                            (mapv :type (:params (first matching)))))
+                                    (fail! "NOTIFY signal must take no args or the property type" {:property (:name p)}))
                                   ss)
                               (conj ss {:kind :signal :name (:notify p)
                                         :params [{:name "value" :type (:type p) :cpp (:cpp p)}]}))))
                         explicit props)
+        notify-args (into {} (for [s signals] [(:name s) (if (seq (:params s)) "value" "")]))
         methods (filterv #(contains? #{:slot :invokable} (:kind %)) ds)
         names (concat [class-name] (map :name props) (map #(str "set" (c/pascal (:name %))) props)
                       (map #(str "m_" (:name %)) props) (map :name signals) (map :method methods))]
@@ -168,7 +172,7 @@
          (apply str (for [p props]
                       (str (:cpp p) " " (:name p) "() const { return m_" (:name p) "; }\n"
                            "void set" (c/pascal (:name p)) "(" (:cpp p) " value) { if(m_" (:name p)
-                           " == value) return; m_" (:name p) " = value; emit " (:notify p) "(value); }\n")))
+                           " == value) return; m_" (:name p) " = value; emit " (:notify p) "(" (notify-args (:notify p)) "); }\n")))
          (apply str (map method-source methods))
          "signals:\n" (apply str (map #(str "void " (:name %) "(" (args-source %) ");\n") signals))
          "private:\n" (apply str (map #(str (:cpp %) " m_" (:name %) " = " (:default %) ";\n") props))

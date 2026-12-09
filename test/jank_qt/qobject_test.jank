@@ -73,7 +73,12 @@ inline void press(long long id, double x, double y) {
   (let [source (generator/source "test" 'Valid
                  '((property value :int) (slot advance [] #'handler)))]
     (assert (str/includes? source "NOTIFY valueChanged"))
-    (assert (str/includes? source "\"test\", \"handler\""))))
+    (assert (str/includes? source "\"test\", \"handler\"")))
+  ;; A no-argument NOTIFY signal is accepted, as in jank-qt.dynamic.
+  (let [source (generator/source "test" 'NoArgNotify
+                 '((property value :int {:notify changed}) (signal changed [])))]
+    (assert (str/includes? source "emit changed(); }"))
+    (assert (str/includes? source "void changed();"))))
 
 (defn type-tests [c types payload pings]
   (assert (= "hello" (qt/get types :title)))
