@@ -150,6 +150,19 @@ namespace jqt
     }
   }
 
+  // run!'s setup fn: unlike callbacks, a failure is never just reported.
+  // Nothing useful is left running, so stop the loop and let run! rethrow,
+  // whatever the :on-error mode.
+  inline void run_setup(object_ref const f)
+  {
+    try { f.call(); }
+    catch(...)
+    {
+      if(!pending_exception) pending_exception = std::current_exception();
+      if(qApp) qApp->exit(1);
+    }
+  }
+
   inline void rethrow_pending()
   {
     auto e{ pending_exception };

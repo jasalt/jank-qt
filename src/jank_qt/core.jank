@@ -190,7 +190,8 @@
    nil))
 
 (defn run!
-  "Run setup-fn and Qt's event loop on the calling (main) thread."
+  "Run setup-fn and Qt's event loop on the calling (main) thread. If setup-fn
+   throws, the loop stops and run! rethrows, whatever the :on-error mode."
   ([setup-fn] (run! setup-fn {}))
   ([setup-fn opts]
    (when @started? (throw (ex-info "jank-qt: already started" {})))
@@ -199,7 +200,7 @@
    (prepare! opts)
    (cpp/jqt.ensure_app)
    (reset! running true)
-   (later! 0 #(do (deliver @loop-ready true) (setup-fn)))
+   (later! 0 #(do (deliver @loop-ready true) (cpp/jqt.run_setup setup-fn)))
    (try
      (let [status (cpp/jqt.exec)]
        (cpp/jqt.rethrow_pending)

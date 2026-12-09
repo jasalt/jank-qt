@@ -249,5 +249,10 @@ inline void resize(long long id, int w, int h) { static_cast<QWidget*>(jqt::obje
                         {:on-error :quit})
                nil (catch cpp/jank.runtime.object_ref e e))]
     (check "strict errors rethrow" "strict" (ex-message e)))
+  ;; A throwing setup fn stops the loop and rethrows even under :print.
+  (let [e (try (qt/run! (fn [] (throw (ex-info "setup" {:step 1}))) {:on-error :print})
+               nil (catch cpp/jank.runtime.object_ref e e))]
+    (check "setup errors rethrow" [:setup {:step 1}] [(keyword (ex-message e)) (ex-data e)])
+    (check "stopped after setup error" false (qt/running?)))
   (println @results)
   (when (pos? (:fail @results)) (cpp/exit 1)))

@@ -58,6 +58,8 @@ text conversion, so callers choose `jqt::utf8` (throws on invalid UTF-8) or
   through `qt/on-error` with the same keys.
 - When one signal handler throws, it is reported and the remaining handlers
   for that emission still run.
+- `run!`'s setup fn is not a callback: if it throws, the loop stops and
+  `run!` rethrows under every `:on-error` mode.
 - Conversion traits throw `jqt::convert_error`, so a failure can be told apart
   from a failing call.
 
