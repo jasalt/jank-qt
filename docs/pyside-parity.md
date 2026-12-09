@@ -10,7 +10,7 @@ PySide application patterns. Ordered by how often a gap blocks real apps.
 | 2 | Event hooks via event filters | cheap | done (`on-event!`) |
 | 3 | QVariant / list / map / QObject* types | moderate | done |
 | 4 | Per-object jank state | cheap | done (`qt/state`) |
-| 5 | Model base classes (QAbstractListModel) | per-class native wrapper | open |
+| 5 | Model base classes (QAbstractListModel) | per-class native wrapper | initial list model done; [guide](qt-api/model.md) |
 | 6 | Widget base classes, paintEvent | per-class native wrapper | open |
 | 7 | Threads / queued delivery | needs design | open |
 | 8 | QML registration | hard, separate track | open |

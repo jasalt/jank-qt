@@ -27,9 +27,11 @@
 #include <QLCDNumber>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListView>
 #include <QListWidget>
 #include <QMainWindow>
 #include <QMetaMethod>
+#include <QModelIndex>
 #include <QMetaProperty>
 #include <QPlainTextEdit>
 #include <QPointer>
@@ -69,7 +71,7 @@ namespace jqt
   X(QCalendarWidget) X(QCheckBox) X(QComboBox) X(QCommandLinkButton) X(QDateEdit) \
   X(QDateTimeEdit) X(QDial) X(QDoubleSpinBox) X(QFontComboBox) X(QFrame)        \
   X(QGroupBox) X(QKeySequenceEdit) X(QLCDNumber) X(QLabel) X(QLineEdit)         \
-  X(QListWidget) X(QPlainTextEdit) X(QProgressBar) X(QPushButton)              \
+  X(QListView) X(QListWidget) X(QPlainTextEdit) X(QProgressBar) X(QPushButton)              \
   X(QRadioButton) X(QScrollArea) X(QScrollBar) X(QSlider) X(QSpinBox)          \
   X(QSplitter) X(QStackedWidget) X(QTabWidget) X(QTextEdit) X(QTimeEdit)       \
   X(QToolButton) X(QWidget) X(QMainWindow) X(QDialog) X(QTimer)
@@ -183,7 +185,13 @@ namespace jqt
     JQT_CLASSES(JQT_CREATE)
 #undef JQT_CREATE
     if(!o)
-      if(auto it = custom_classes.find(name); it != custom_classes.end()) o = it->second();
+      if(auto it = custom_classes.find(name); it != custom_classes.end())
+      {
+        o = it->second();
+        // Native wrappers without Q_OBJECT inherit their base metaObject's
+        // className; retain the registered name for class-spec/make/on!.
+        if(o) o->setProperty("_jqt_class", name);
+      }
     if(!o) return 0;
     if(parent)
     {
@@ -202,7 +210,12 @@ namespace jqt
     auto const it{ objects.find(id) };
     return it != objects.end() && !it->second.isNull();
   }
-  inline object_ref class_name(long long id) { return make_box(object(id)->metaObject()->className()); }
+  inline object_ref class_name(long long id)
+  {
+    auto *o{ object(id) };
+    auto const registered{ o->property("_jqt_class") };
+    return registered.isValid() ? str(registered.toString()) : make_box(o->metaObject()->className());
+  }
   inline long long parent(long long id) { auto *p{ object(id)->parent() }; return p ? id_of(p) : 0; }
   inline object_ref children(long long id)
   {
@@ -262,6 +275,13 @@ namespace jqt
         return make_box(v.toLongLong());
       case QMetaType::Double: case QMetaType::Float: return make_box(v.toDouble());
       case QMetaType::QString: return str(v.toString());
+      case QMetaType::QModelIndex:
+      {
+        auto const i{ v.toModelIndex() };
+        return i.isValid() ? make_box<persistent_vector>(native_persistent_vector{
+          make_box(i.row()), make_box(i.column()),
+          make_box(id_of(const_cast<QAbstractItemModel *>(i.model()))) }) : jank_nil;
+      }
       case QMetaType::QSize: return make_box<persistent_vector>(native_persistent_vector{ make_box(v.toSize().width()), make_box(v.toSize().height()) });
       case QMetaType::QPoint: return make_box<persistent_vector>(native_persistent_vector{ make_box(v.toPoint().x()), make_box(v.toPoint().y()) });
       case QMetaType::QRect: { auto r{ v.toRect() }; return make_box<persistent_vector>(native_persistent_vector{ make_box(r.x()), make_box(r.y()), make_box(r.width()), make_box(r.height()) }); }

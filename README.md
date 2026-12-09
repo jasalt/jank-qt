@@ -60,6 +60,13 @@ state (`qt/state`) for the stroke in progress and the undo history. Its test
 Writing jank code against this library? See [jank gotchas](docs/jank-gotchas.md)
 (e.g. `catch :default` does not bind the exception).
 
+## Native list models
+
+`./dev model-demo` (or `./run model-demo`) shows an editable `QListView`
+backed by jank handlers for a native `QAbstractListModel`. Add/remove rows,
+edit by double-clicking, and redefine handler vars in the REPL. This uses
+only public Qt APIs—no moc or private headers. See [the model guide](docs/qt-api/model.md).
+
 ## D-Bus signal workbench
 
 Run `./dev dbus-monitor` for a QtDBus session-bus signal viewer with nREPL,

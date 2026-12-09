@@ -1,0 +1,6 @@
+(ns jank-qt.dev-model-demo
+  (:require [jank-qt.core :as qt]
+            [jank-qt.model-demo :as demo]
+            [jank.nrepl.server.core :as nrepl]))
+(reset! qt/nrepl-start nrepl/background-main)
+(defn -main [& args] (apply demo/-main args))
