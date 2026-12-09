@@ -12,8 +12,8 @@
 ;; in the REPL changes an already attached model's behavior.
 (defn row-count [id] (count (qt/state id :items [])))
 
-(defn data [id [_row _column _model :as index] role]
-  (let [item (nth (qt/state id :items []) (first index) nil)]
+(defn data [id index role]
+  (let [item (nth (qt/state id :items []) (:row index) nil)]
     (case role
       :display (:name item)
       :edit (:name item)
@@ -23,7 +23,7 @@
 
 (defn set-data [id index role value]
   (when (and (contains? #{:display :edit} role) (string? value) (seq value))
-    (qt/swap-state! id assoc-in [:items (first index) :name] value)
+    (qt/swap-state! id assoc-in [:items (:row index) :name] value)
     true))
 
 (defn flags [_id _index] #{:enabled :selectable :editable})
@@ -34,7 +34,7 @@
       #(qt/swap-state! id update :items conj {:name name :priority priority}))))
 
 (defn remove-current! []
-  (when-let [[row _ _] (model/current-index (ui :view))]
+  (when-let [{:keys [row]} (model/current-index (ui :view))]
     (let [id (ui :model)]
       (model/remove! id row row
         #(qt/swap-state! id update :items
@@ -64,7 +64,7 @@
       (fn [_ _ _] (qt/set! status :text (str (count (items)) " items"))))
     (qt/on! m :data-changed
       (fn [top-left _bottom-right]
-        (qt/set! status :text (str "edited row " (clojure.core/first top-left)))))
+        (qt/set! status :text (str "edited row " (:row top-left)))))
     (add-item! "Read the model guide" 2)
     (add-item! "Double-click to edit" 1)
     (qt/show! w)

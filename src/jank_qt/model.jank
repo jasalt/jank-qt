@@ -39,7 +39,7 @@
      :set-data  (fn [id index role value] boolean)  optional editing
      :flags     (fn [id index] flag-keywords)       optional
      :roles     {role-number \"qmlName\"}            optional custom roles (>=256)
-   index is [row column model-id], role a standard keyword or integer.
+   index is {:row :column :model id}, role a standard keyword or integer.
    :data returning nil gives Qt an invalid QVariant. :flags defaults to
    #{:enabled :selectable}, plus :editable when :set-data is supplied.
    Vars are resolved on each call, so redefinition is live. Returns the id."

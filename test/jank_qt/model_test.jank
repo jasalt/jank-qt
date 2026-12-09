@@ -42,19 +42,19 @@ inline void click(long long id) { qobject_cast<QAbstractButton *>(jqt::object(id
         changes (atom [])
         m (model/make {:row-count (fn [_] (count @values))
                        :data (fn [_ index role]
-                               (case role :display (nth @values (first index))
-                                     :edit (nth @values (first index))
+                               (case role :display (nth @values (:row index))
+                                     :edit (nth @values (:row index))
                                      :tool-tip "tip" nil))
                        :set-data (fn [_ index role value]
                                    (when (= role :edit)
-                                     (swap! values assoc (first index) value) true))})]
+                                     (swap! values assoc (:row index) value) true))})]
     (assert (= 2 (row-count m)))
     (assert (= "a" (value m 0 :display)))
     (assert (= "b" (value m 1 :edit)))
     (assert (nil? (value m 0 :decoration)))
     (assert (= (get model/flags :editable) (bit-and (flags m 0) 2)))
     ;; Native setData emits dataChanged itself, as Qt requires.
-    (qt/on! m :data-changed (fn [top-left _bottom-right] (swap! changes conj [(clojure.core/first top-left)])))
+    (qt/on! m :data-changed (fn [top-left _bottom-right] (swap! changes conj [(:row top-left)])))
     (assert (write m 0 :edit "changed"))
     (assert (= "changed" (first @values)))
     (assert (= [[0]] @changes))
@@ -88,11 +88,11 @@ inline void click(long long id) { qobject_cast<QAbstractButton *>(jqt::object(id
     (assert (= "Read the model guide" (value model 0 :display)))
     (assert (= 256 (:priority (model/role-names model))))
     (model/set-current! view 0)
-    (assert (= [0 0 model] (model/current-index view)))
+    (assert (= {:row 0 :column 0 :model model} (model/current-index view)))
     (model/set-current! view 1)
-    (assert (= [1 0 model] (model/current-index view)))
+    (assert (= {:row 1 :column 0 :model model} (model/current-index view)))
     ;; A real view reads the model, not merely our direct test calls.
-    (assert (= [0 0 model] (do (model/set-current! view 0) (model/current-index view))))
+    (assert (= {:row 0 :column 0 :model model} (do (model/set-current! view 0) (model/current-index view))))
     (model/set-current! view 1)
     (assert (write model 1 :edit "Edited in Qt"))
     (assert (= "Edited in Qt" (value model 1 :display)))

@@ -165,6 +165,13 @@ namespace jqt
     });
     return id;
   }
+  // {:row :column :model id}, or nil for an invalid index.
+  inline object_ref model_index(QModelIndex const &i)
+  {
+    if(!i.isValid()) return jank_nil;
+    return conv::map({ { "row", make_box(i.row()) }, { "column", make_box(i.column()) },
+                       { "model", make_box(id_of(const_cast<QAbstractItemModel *>(i.model()))) } });
+  }
   inline QObject *object(long long id)
   {
     auto const it{ objects.find(id) };
@@ -278,13 +285,7 @@ namespace jqt
         return make_box(v.toLongLong());
       case QMetaType::Double: case QMetaType::Float: return make_box(v.toDouble());
       case QMetaType::QString: return str(v.toString());
-      case QMetaType::QModelIndex:
-      {
-        auto const i{ v.toModelIndex() };
-        return i.isValid() ? make_box<persistent_vector>(native_persistent_vector{
-          make_box(i.row()), make_box(i.column()),
-          make_box(id_of(const_cast<QAbstractItemModel *>(i.model()))) }) : jank_nil;
-      }
+      case QMetaType::QModelIndex: return model_index(v.toModelIndex());
       case QMetaType::QSize: return conv::size(v.toSize());
       case QMetaType::QSizeF: return conv::size(v.toSizeF());
       case QMetaType::QPoint: return conv::point(v.toPoint());

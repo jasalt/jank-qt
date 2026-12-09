@@ -13,11 +13,7 @@ namespace jqt_model
   using jank::runtime::object_ref;
   using jank::runtime::jank_nil;
 
-  inline object_ref index_info(QModelIndex const &i)
-  {
-    return make_box<jqt::persistent_vector>(jqt::native_persistent_vector{
-      make_box(i.row()), make_box(i.column()), make_box(jqt::id_of(const_cast<QAbstractItemModel *>(i.model()))) });
-  }
+  inline object_ref index_info(QModelIndex const &i) { return jqt::model_index(i); }
 
   template <typename... Args>
   object_ref call_model(char const *name, Args const... args)
@@ -185,7 +181,7 @@ namespace jqt_model
     auto *v{ qobject_cast<QAbstractItemView *>(jqt::object(view)) };
     if(!v) throw std::runtime_error{ "jank-qt: model view must be a QAbstractItemView" };
     auto const i{ v->currentIndex() };
-    return i.isValid() ? index_info(i) : jank_nil;
+    return index_info(i);
   }
   inline void set_current_index(long long view, int row)
   {

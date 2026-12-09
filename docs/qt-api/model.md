@@ -7,7 +7,7 @@ Run `./dev model-demo` (REPL) or `./run model-demo` (AOT).
 ```clojure
 (require '[jank-qt.core :as qt] '[jank-qt.model :as model])
 (defn rows [id] (count (qt/state id :items [])))
-(defn cell [id [row column owner] role]
+(defn cell [id {:keys [row]} role]
   (when (= role :display) (nth (qt/state id :items []) row)))
 ;; Inside Qt setup:
 (let [w (qt/make :QWidget {:layout :vbox})
@@ -18,8 +18,8 @@ Run `./dev model-demo` (REPL) or `./run model-demo` (AOT).
   (qt/show! w))
 ```
 
-Handlers receive the model handle. Indexes are **snapshots** `[row column
-model-id]`, not persistent references; invalid indexes convert to nil.
+Handlers receive the model handle. Indexes are **snapshots** `{:row :column
+:model id}`, not persistent references; invalid indexes convert to nil.
 Standard roles are keywords (`:display`, `:edit`, `:tool-tip`, etc.). Custom
 roles are integers >=256, declared as `:roles {256 "priority"}`. Data uses
 kernel QVariant conversion. Arbitrary Qt decoration/font/brush types aren't
