@@ -99,6 +99,20 @@ The runtime backend needs Qt private headers matching the installed Qt
 (`qt6-qtbase-private-devel` on Fedora). PySide avoids this by shipping
 matched builds. Accepted cost of the experiment; moc remains the fallback.
 
+## Demo
+
+`examples/jank_qt/pyside_style_demo.jank` (`./dev pyside-style-demo`) uses
+items 1–4 together; `test/jank_qt/pyside_style_test.jank` drives it with real
+mouse and key events. It records strokes as data and shows counts only:
+drawing them needs the widget base class with paint events (item 6).
+
+| Feature | In the demo |
+|---|---|
+| Keyed handlers | `strokesChanged` has `:status`, `:title`, `:stats`; the checkbox adds/removes only `:log` |
+| Event hooks | canvas press/move/release record strokes; window key-press handles Ctrl+Z and Escape, other keys pass through |
+| Value types | `strokes` (`:list`), `stats` (`:map`), `tool` (`:object`, nulled when the button dies); `summary` takes a list and returns a map |
+| Object state | in-progress stroke and undo history, PySide's `self.current`/`self.undone` |
+
 ## Recommended order
 
 1. Multiple handlers per signal.

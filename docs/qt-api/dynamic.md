@@ -18,6 +18,9 @@ Install Qt private development headers matching your Qt libraries. The build
 scripts add versioned private include paths only for these dynamic targets.
 Tested with Qt 6.11.2; Qt private APIs have no stable ABI guarantee.
 
+`./dev pyside-style-demo` is a fuller example combining runtime classes
+with event hooks, keyed handlers, structured values and object state.
+
 The raw examples (`moc-demo`, `dbus-monitor`) and moc-backed DSL examples
 (`qobject-demo`, `qobject-events`) remain unchanged and separate.
 

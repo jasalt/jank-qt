@@ -17,4 +17,5 @@ check qobject-test '^defqobject properties, signals, slots and live vars passed$
 # Opt-in: requires private headers matching the installed Qt version.
 if [[ ${JQT_TEST_DYNAMIC:-0} == 1 ]]; then
   JQT_MOC=/nonexistent/moc check dynamic-test '^dynamic moc-free properties, signals, methods and versions passed$'
+  JQT_MOC=/nonexistent/moc check pyside-style-test '^pyside-style demo passed$'
 fi

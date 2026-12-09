@@ -50,6 +50,13 @@ development headers**. See
 Run its optional tests with `JQT_TEST_DYNAMIC=1 ./run-tests`.
 See [PySide parity](docs/pyside-parity.md) for what is still missing.
 
+`./dev pyside-style-demo` is a small sketch recorder combining the PySide-style
+features in one app: a runtime class with list/map/object properties, mouse
+and key handling through `on-event!` (instead of `mousePressEvent` overrides),
+several keyed handlers on one signal toggled independently, and per-object
+state (`qt/state`) for the stroke in progress and the undo history. Its test
+(`pyside-style-test`) drives it with real Qt events.
+
 Writing jank code against this library? See [jank gotchas](docs/jank-gotchas.md)
 (e.g. `catch :default` does not bind the exception).
 

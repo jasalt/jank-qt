@@ -1,0 +1,96 @@
+(ns jank-qt.pyside-style-test
+  (:require [jank-qt.core :as qt]
+            [jank-qt.dynamic :as d]
+            [jank-qt.pyside-style-demo :as demo])
+  (:include "jank_qt/kernel.hpp" "QMouseEvent" "QKeyEvent"))
+
+(cpp/raw "namespace jqt_pyside_test {
+inline void mouse(long long id, int type, int x, int y) {
+  auto t = static_cast<QEvent::Type>(type);
+  auto b = t == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+  QMouseEvent e(t, QPointF(x, y), QPointF(x, y), b, t == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+  QCoreApplication::sendEvent(jqt::object(id), &e); }
+inline void key(long long id, int key, bool control) {
+  QKeyEvent e(QEvent::KeyPress, key, control ? Qt::ControlModifier : Qt::NoModifier);
+  QCoreApplication::sendEvent(jqt::object(id), &e); }
+inline int press() { return QEvent::MouseButtonPress; }
+inline int move() { return QEvent::MouseMove; }
+inline int release() { return QEvent::MouseButtonRelease; }
+inline int key_z() { return Qt::Key_Z; }
+inline int key_escape() { return Qt::Key_Escape; } }")
+
+(defn- mouse [id t x y] (cpp/jqt_pyside_test.mouse (cpp/cast cpp/long id) t x y))
+(defn- stroke! [canvas points]
+  (let [[[x y] & more] points]
+    (mouse canvas (cpp/jqt_pyside_test.press) x y)
+    (doseq [[x y] (butlast more)] (mouse canvas (cpp/jqt_pyside_test.move) x y))
+    (let [[x y] (last more)] (mouse canvas (cpp/jqt_pyside_test.release) x y))))
+(defn- press-key [id k control] (cpp/jqt_pyside_test.key (cpp/cast cpp/long id) k control))
+
+(defonce failures (atom 0))
+(defn- checked [f]
+  (try (f)
+       (catch cpp/jank.runtime.object_ref e
+         (swap! failures inc) (println "pyside-style test failed:" (or (ex-message e) (pr-str e))) (qt/stop!))
+       (catch cpp/std.exception e
+         (swap! failures inc) (println "pyside-style test failed:" (cpp/.what e)) (qt/stop!))))
+
+(defn- run-tests [passed]
+  (let [w (demo/make-ui)
+        {:keys [sketch canvas status]} @demo/ui-state
+        logged (atom [])]
+    ;; Drag strokes on the canvas through real Qt mouse events.
+    (stroke! canvas [[1 1] [2 2] [3 3]])
+    (stroke! canvas [[10 10] [20 20]])
+    (assert (= [[[1 1] [2 2] [3 3]] [[10 10] [20 20]]] (qt/get sketch :strokes)))
+    ;; Three keyed handlers on strokesChanged all ran.
+    (assert (= "2 strokes, 5 points" (qt/get status :text)))
+    (assert (= "Sketch (2)" (qt/get w :window-title)))
+    (assert (= {"strokes" 2 "points" 5} (qt/get sketch :stats)))
+    (assert (= #{:status :title :stats} (set (keys (:strokes-changed (qt/handlers sketch))))))
+    ;; Escape cancels an in-progress stroke held in object state.
+    (mouse canvas (cpp/jqt_pyside_test.press) 5 5)
+    (assert (= [[5 5]] (qt/state sketch :current)))
+    (press-key w (cpp/jqt_pyside_test.key_escape) false)
+    (assert (nil? (qt/state sketch :current)))
+    (mouse canvas (cpp/jqt_pyside_test.release) 6 6)
+    (assert (= 2 (count (qt/get sketch :strokes))))
+    ;; Ctrl+Z undoes through the runtime slot; undone strokes go to state.
+    (press-key w (cpp/jqt_pyside_test.key_z) true)
+    (assert (= "1 strokes, 3 points" (qt/get status :text)))
+    (assert (= [[[10 10] [20 20]]] (qt/state sketch :undone)))
+    (press-key w (cpp/jqt_pyside_test.key_z) false) ; plain z is not consumed, no undo
+    (assert (= 1 (count (qt/get sketch :strokes))))
+    ;; Keyed handler toggled independently of the others.
+    (with-redefs [demo/log! (fn [s] (swap! logged conj (count s)))]
+      (demo/logging! true)
+      (stroke! canvas [[0 0] [1 1]])
+      (demo/logging! false)
+      (stroke! canvas [[0 0] [1 1]]))
+    (assert (= [2] @logged))
+    (assert (= "3 strokes, 7 points" (qt/get status :text)))
+    ;; :object property tracks the tool and is nulled when it is destroyed.
+    (assert (= "tool: Undo (Ctrl+Z)" (qt/get status :tool-tip)))
+    (qt/destroy! (qt/get sketch :tool))
+    (qt/later! 0
+      (fn []
+        (checked
+          (fn []
+            (assert (nil? (qt/get sketch :tool)))
+            (assert (= "no tool" (qt/get status :tool-tip)))
+            (qt/destroy! w)
+            (qt/later! 0
+              (fn []
+                (checked
+                  (fn []
+                    ;; Destruction drops the object's state.
+                    (assert (not (qt/alive? sketch)))
+                    (reset! passed true)
+                    (qt/stop!)))))))))))
+
+(defn -main [& _]
+  (let [passed (atom false)]
+    (qt/run! (fn [] (checked #(run-tests passed))) {:on-error :print})
+    (assert (zero? @failures))
+    (assert @passed)
+    (println "pyside-style demo passed")))

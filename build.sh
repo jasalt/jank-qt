@@ -37,7 +37,7 @@ if [[ -d target/_cache && -n $(find src -name '*.hpp' -newer target/_cache) ]]; 
   rm -rf target/_cache
 fi
 # Only the explicitly separate dynamic prototype needs Qt private headers.
-case "$name" in dynamic-demo|dynamic-test)
+case "$name" in dynamic-demo|dynamic-test|pyside-style-demo|pyside-style-test)
   qt_inc=$(pkg-config --variable=includedir Qt6Core)
   qt_version=$(pkg-config --modversion Qt6Core)
   flags+=(-I "$qt_inc/QtCore/$qt_version" -I "$qt_inc/QtCore/$qt_version/QtCore")
