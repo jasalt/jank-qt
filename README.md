@@ -48,6 +48,10 @@ development headers**. See
 [the runtime backend guide](docs/qt-api/dynamic.md) and
 [ADR](docs/adr/2026-12-09-runtime-metaobject-prototype.md).
 Run its optional tests with `JQT_TEST_DYNAMIC=1 ./run-tests`.
+See [PySide parity](docs/pyside-parity.md) for what is still missing.
+
+Writing jank code against this library? See [jank gotchas](docs/jank-gotchas.md)
+(e.g. `catch :default` does not bind the exception).
 
 ## D-Bus signal workbench
 
