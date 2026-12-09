@@ -13,6 +13,15 @@
    :font 6 :text-alignment 7 :background 8 :foreground 9 :check-state 10
    :accessible-text 11 :accessible-description 12 :size-hint 13 :initial-sort-order 14})
 
+(def ^:private role-keywords
+  "Inverse of roles: Qt role number -> keyword."
+  (into {} (map (fn [[k v]] [v k])) roles))
+
+(defn- check-roles! [custom]
+  (doseq [[number role-name] custom]
+    (when-not (and (integer? number) (<= 256 number 2147483647) (string? role-name))
+      (throw (ex-info "jank-qt: custom roles require integer keys >=256 and string names" {:role number})))))
+
 (def flags
   {:no-item-flags 0 :selectable 1 :editable 2 :drag-enabled 4 :drop-enabled 8
    :user-checkable 16 :enabled 32 :auto-tristate 64 :never-has-children 128
@@ -54,9 +63,7 @@
      (throw (ex-info "jank-qt: :flags must be callable" {:handler flags})))
    (when-not (or (nil? roles) (map? roles))
      (throw (ex-info "jank-qt: :roles must be a map" {:roles roles})))
-   (doseq [[number role-name] roles]
-     (when-not (and (integer? number) (<= 256 number 2147483647) (string? role-name))
-       (throw (ex-info "jank-qt: custom roles require integer keys >=256 and string names" {:role number}))))
+   (check-roles! roles)
    (qt/gui
      (fn []
        (let [id (qt/make :JankListModel {} (or parent 0))]
@@ -81,19 +88,17 @@
 ;; C++. Handlers are looked up per call, so redefinition is live.
 (defn row-count [id] ((handler id :row-count) id))
 (defn model-data [id index role-number]
-  (let [r (or (some (fn [[k v]] (when (= v role-number) k)) roles) role-number)]
-    ((handler id :data) id index r)))
+  ((handler id :data) id index (role-keywords role-number role-number)))
 (defn model-set-data [id index role-number value]
   (when-let [f (:set-data (handlers id))]
-    (f id index (or (some (fn [[k v]] (when (= v role-number) k)) roles) role-number) value)))
+    (f id index (role-keywords role-number role-number) value)))
 (defn model-flags [id index]
   (flag-value ((handler id :flags) id index)))
 (defn model-role-names [id]
-  (into {} (map (fn [[k v]]
-                  (when-not (and (integer? k) (<= 256 k 2147483647) (string? v))
-                    (throw (ex-info "jank-qt: custom roles require integer keys >=256 and string names" {:role k})))
-                  [v k]))
-        (:roles (handlers id))))
+  ;; Re-checked: state may have been edited after make.
+  (let [custom (:roles (handlers id))]
+    (check-roles! custom)
+    (into {} (map (fn [[k v]] [v k])) custom)))
 
 (widget/defwidget JankListModel :QAbstractListModel
   {:row-count #'row-count
