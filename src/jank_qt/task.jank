@@ -8,7 +8,7 @@
 
    Callbacks always run on the GUI thread. Deliveries are coalesced: at most
    one progress job and one worker flush are queued at a time, so producers
-   can't flood the event queue. After cancel! no callback runs. Errors without
+   can't flood the event queue. After cancel! only :on-finished runs. Errors without
    an :on-error callback go to qt/on-error with :phase :task. Passing :owner
    (an object id) cancels the task when that object is destroyed."
   (:refer-clojure :exclude [run!])
@@ -38,15 +38,18 @@
     (throw e)))
 
 (defn- live? [t] (= :running @(:status t)))
-;; Outcome callbacks still run after the status leaves :running; only
-;; cancellation silences a task.
-(defn- silenced? [t] (= :cancelled @(:status t)))
+;; Eligibility lasts until GUI delivery, independently of the worker outcome.
+(defn- silenced? [t] @(:silenced t))
 
 (defn- deliver!
   "Run callback k of task t on the GUI thread, unless t was cancelled."
   [t k & args]
   (qt/later! 0
     (fn []
+      (when (= k :on-finished)
+        (when-let [owner (:owner (:opts t))]
+          (swap! by-owner (fn [m] (let [left (disj (get m owner) t)]
+                                    (if (seq left) (assoc m owner left) (dissoc m owner)))))))
       (when (or (not (silenced? t)) (= k :on-finished))
         (when-let [f (get (:opts t) k)]
           (let [[r v] (capture #(apply f args))]
@@ -56,14 +59,13 @@
 (defn- finish! [t status]
   ;; Only the first transition out of :running counts.
   (let [[old _] (swap-vals! (:status t) #(if (= :running %) status %))]
-    (when-let [owner (:owner (:opts t))]
-      (swap! by-owner update owner disj t))
     (= :running old)))
 
 (defn cancel!
-  "Cancel t (a task or worker). No callback runs afterwards, even if the work
+  "Cancel t (a task or worker). Only :on-finished runs afterwards, even if the work
    function ignores cancelled?. Returns true if t was running."
   [t]
+  (reset! (:silenced t) true)
   (finish! t :cancelled))
 
 (defn status
@@ -81,12 +83,12 @@
 
 (defn- make-task [opts]
   (let [t {:id (swap! last-id inc)
-           :status (atom :running)
+           :status (atom :running) :silenced (atom false)
            :opts opts}]
     (when-let [owner (:owner opts)]
-      (when-not (qt/alive? owner)
-        (throw (ex-info "jank-qt.task: owner is not alive" {:owner owner})))
-      (swap! by-owner update owner (fnil conj #{}) t))
+      (qt/gui #(do (when-not (qt/alive? owner)
+                     (throw (ex-info "jank-qt.task: owner is not alive" {:owner owner})))
+                   (swap! by-owner update owner (fnil conj #{}) t))))
     t))
 
 (defn- coalescer
@@ -117,8 +119,9 @@
         (when (finish! t :failed)
           (if (:on-error (:opts t))
             (deliver! t :on-error v)
-            (qt/later! 0 #(report! t (ex-info (or (ex-message v) "task failed")
-                                              (assoc (or (ex-data v) {}) :phase :task :task (:id t))))))))
+            (qt/later! 0 #(when-not (silenced? t)
+                            (report! t (ex-info (or (ex-message v) "task failed")
+                                                (assoc (or (ex-data v) {}) :phase :task :task (:id t)))))))))
       (deliver! t :on-finished (status t)))))
 
 (defn start!
@@ -182,10 +185,10 @@
   "Cancel slot's current task and start! a new one. Returns the task."
   ([slot work] (run! slot work {}))
   ([slot work opts]
-   (let [t (start! work opts)
-         [old _] (swap-vals! slot (constantly t))]
-     (when old (cancel! old))
-     t)))
+   (qt/gui #(let [t (start! work opts)
+                  [old _] (swap-vals! slot (constantly t))]
+              (when old (cancel! old))
+              t))))
 
 (defn pmapv
   "Map f over coll in parallel futures, one chunk per core (or :chunks),

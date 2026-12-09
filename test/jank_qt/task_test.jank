@@ -120,6 +120,11 @@
 (defn- latest-test [next]
   (let [slot (task/latest)
         results (atom [])]
+    ;; Finish the first worker without letting the GUI deliver its result.
+    (let [t (task/run! slot (fn [_] :obsolete) {:on-done #(swap! results conj %)})]
+      (loop [n 0]
+        (when (and (< n 1000) (= :running (task/status t))) (sleep-ms 1) (recur (inc n))))
+      (check "obsolete result ready before replacement" (= :done (task/status t))))
     (doseq [q ["a" "ab" "abc"]]
       (task/run! slot
                  (fn [{:keys [cancelled?]}]
@@ -133,17 +138,27 @@
 
 (defn- owner-test [next]
   (let [owner (qt/make :QWidget {})
+        pending-owner (qt/make :QWidget {})
+        late (atom [])
+        pending (task/start! (fn [_] :done) {:owner pending-owner :on-done #(swap! late conj %)
+                                             :on-finished #(swap! late conj [:finished %])})
         calls (atom 0)
         t (task/start! (fn [{:keys [cancelled?]}]
                          (while (not (cancelled?)) (sleep-ms 1))
                          :never)
                        {:owner owner :on-done (fn [_] (swap! calls inc))})]
+    (loop [n 0]
+      (when (and (< n 1000) (= :running (task/status pending))) (sleep-ms 1) (recur (inc n))))
+    (check "owned result ready" (= :done (task/status pending)))
+    (qt/destroy! pending-owner)
+    (cpp/jqt.drain_deletes)
     (qt/destroy! owner)
     (wait-until "owner" 5000 #(task/cancelled? t)
       (fn []
         (qt/later! 30
           (fn []
             (check "owner destruction cancels" (task/cancelled? t))
+            (check "destroyed owner silences pending result but not finish" (= [[:finished :done]] @late))
             (check "owned task silent" (zero? @calls))
             (check "dead owner rejected"
                    (try (task/start! (fn [_]) {:owner owner}) false

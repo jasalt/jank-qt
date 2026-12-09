@@ -160,7 +160,7 @@ GC. Never run this test in a live application.
     {:on-progress (fn [i n] (qt/set! bar {:value (quot (* 100 i) n)}))
      :on-done     (fn [v]   (show-result! v))
      :on-error    (fn [e]   (show-error! (ex-message e)))
-     :on-finished (fn [status] (qt/set! spinner {:visible false}))
+     :on-finished (fn [_] (when (qt/alive? spinner) (qt/set! spinner {:visible false})))
      :owner       window}))   ; cancelled when window is destroyed
 
 (task/cancel! t)   ; => true if it was running
@@ -172,8 +172,10 @@ GC. Never run this test in a live application.
 - Progress is coalesced: at most one progress delivery is queued, and it
   carries the latest arguments. A tight loop calling `progress!` can't flood
   the event queue.
-- After `cancel!`, no callback runs except `:on-finished` with `:cancelled`,
-  even if the work function ignores `cancelled?`.
+- Cancellation, supersession, and owner disposal suppress pending GUI deliveries,
+  even if the worker has already finished. `:on-finished` is the exception:
+  it receives `:cancelled` if cancellation stopped a running task, otherwise
+  the worker's terminal status. It must not assume its owner is alive.
 - An error without `:on-error` goes to `qt/on-error` with `:phase :task`.
   Under `{:on-error :quit}` it stops `run!`. A throwing callback is reported
   the same way.
