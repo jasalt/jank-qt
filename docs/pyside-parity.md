@@ -4,6 +4,9 @@ Status of `jank-qt.dynamic` (see [guide](qt-api/dynamic.md),
 [ADR](adr/2026-12-09-runtime-metaobject-prototype.md)) against typical
 PySide application patterns. Ordered by how often a gap blocks real apps.
 
+For where jank can go beyond PySide, see the
+[improvement plan](pyside-improvement.md).
+
 | # | Gap | Feasibility | Status |
 |---|-----|-------------|--------|
 | 1 | Multiple handlers per signal | cheap | done (keyed handlers) |
