@@ -1,141 +1,339 @@
-# Beyond PySide: a jank-native plan
+# Beyond PySide: a jank-native API plan
 
 [PySide parity](pyside-parity.md) asks what Python can do that we can't. This
 plan asks the reverse: which PySide habits exist only because Python can't
 compile C++, and what jank's [C++ interop](https://book.jank-lang.org/cpp-interop/index.html)
-does better.
+allows instead.
+
+The aim is not one API that hides whether code is reflective or native. It is
+a small set of explicit layers that share one set of value, lifetime and error
+rules:
+
+| Layer | Use it for | Checked |
+|-------|-----------|---------|
+| Data-oriented Qt (`qt/make`, `get`, `set!`, `on!`) | The default: any whitelisted or runtime class | At runtime, with suggestions |
+| Typed native (`native/with`, typed connect) | Non-slot API, hot paths | When the code compiles |
+| Class definition (runtime, moc, generated) | New classes, virtual overrides | Depends on the backend |
+| Tasks and declarative UI | Async work, state-driven views | Built on the layers above |
 
 ## Where the PySide model fits poorly
 
-PySide reaches Qt through runtime reflection (string signatures, `QVariant`
-boxing, metadata built at runtime) because that is Python's only way in. Our
+PySide reaches Qt through runtime reflection: string signatures, `QVariant`
+boxing and metadata built at runtime. Python has no other way in. Our
 PySide-style backend inherits those costs:
 
-- **String signatures** (`d/invoke! o "step()"`, `d/emit!`, `d/super`):
-  typos fail at runtime.
+- **String signatures** (`d/invoke! o "step()"`, `d/emit!`, `d/super`): a typo
+  fails at runtime.
 - **Private headers:** `dynamic.hpp` needs `QMetaObjectBuilder`. jank can
-  compile a real C++ class, even at the REPL. The runtime builder is still
-  needed for one case: AOT binaries, which have no compiler at runtime, defining
-  classes from runtime data.
-- **Class inheritance** (`:extends`): faithful to PySide, but in Clojure specs
-  are data and `(merge base-spec {...})` covers most reuse. Metadata chaining
-  matters only when Qt must see the hierarchy (`qobject_cast`, QML).
+  compile real classes instead, and `moc/raw` already runs moc while macros
+  expand, in both JIT and AOT. The runtime builder is still needed in one case:
+  defining classes from runtime data, including in AOT binaries.
+- **Class inheritance** (`:extends`): faithful to PySide, but specs are data,
+  so `(merge base-spec {...})` covers most reuse. Metadata chaining matters
+  only when Qt must see the hierarchy (`qobject_cast`, QML).
 
 What already fits Clojure: specs as data, handlers as vars (redefining at the
 REPL changes live objects), paint display lists as data, `qt/state`.
 
-## Phase 1: Qt value types convert implicitly
+## Phase 0: contracts (ADR, no new features)
 
-**Goal:** a jank value can be passed straight to a C++ method that takes a Qt
-value type, and the result comes back as a jank value, with no
-`cpp/jqt.qstr`/`cpp/jqt.str`.
+Write one ADR that later phases implement. Each section below ends with a
+decision to record.
 
-- Specialize `jank::runtime::convert<T>` (public headers, new
-  `src/jank_qt/convert.hpp`, included by `native.hpp`):
+### 0.1 Value representations
 
-  | Qt | jank |
-  |----|------|
-  | `QString` | string |
-  | `QStringList` | vector of strings |
-  | `QByteArray` | string (UTF-8) |
-  | `QColor` | `"#rrggbb"`/`"#aarrggbb"` string; also accepts keywords like `:red` |
-  | `QPoint`/`QPointF` | `[x y]` |
-  | `QSize`/`QSizeF` | `[w h]` |
-  | `QRect`/`QRectF` | `{:x :y :width :height}` |
-  | `QVariant` | the existing `convert.jank` mapping |
+Today the same Qt type comes back in different shapes:
 
-- Replace hand-written `qstr`/`str` calls in `native` and `paint`
-  where the type is known.
-- **Tested:** with `convert<QString>`, `(cpp/greet (str "λ"))` returned a jank
-  string `"hi λ"`. The method must be called on a typed pointer: `(.addItem c s)`
-  failed on an untyped `object_ref`, but works inside `native/with`.
-- **Risk:** jank applies these conversions globally, so two libraries
-  specializing the same type would collide. Document that jank-qt owns these.
-- **Done when:** `native-test` uses no `qstr`/`str`, and a round-trip test
-  covers each type, including a non-ASCII string and invalid input (which
-  must throw ex-info).
+| Qt type | `qt/get` / `set!` | Signal args, `invoke!`, model (`jqt::to_jank`) | Paint |
+|---------|-------------------|------------------------------------------------|-------|
+| `QPoint` | `{:x :y}` | `[x y]` | flat `[x y ...]` |
+| `QSize` | `{:width :height}` | `[w h]` | – |
+| `QRect` | `{:x :y :width :height}` | `[x y w h]` | – |
+| `QModelIndex` | – | `[row column model-id]` | – |
+| QObject | id | id | – |
 
-## Phase 2: compile-time-checked signal connections
+**Decision:**
+- Public values use maps everywhere (`{:x :y}`, `{:width :height}`,
+  `{:x :y :width :height}`), matching `get`/`set!`.
+- `to_jank` changes to match. This is a breaking change for signal arguments,
+  so list it in the changelog.
+- Paint keeps flat coordinate vectors on purpose, because display lists are
+  dense hot-path data. Document that as the one exception.
+- Model indexes become `{:row :column :model id}`.
 
-**Goal:** `(qt/connect! c QComboBox/currentIndexChanged (fn [i] ...))` checks
-that the signal exists and converts its arguments by C++ type when the code
-compiles. PySide can't check either at compile time.
+### 0.2 Value categories and lifetime
 
-- Template `jqt::connect(obj, member-ptr, f)` with a functor that converts
-  each argument through phase 1's traits, connected with the receiver context
-  so it's cleaned up when the object dies. Errors go through `jqt::guard`.
-- A macro builds `#cpp (:&member T signal)` and the `native/with` cast.
-- **Tested:** `#cpp (:&member QComboBox currentIndexChanged)` resolved,
-  Qt deduced the signal type, and the handler received `[0 1]`.
-- **Blocker:** private signals (`QTimer::timeout`, `objectNameChanged`) carry a
-  `QPrivateSignal` tag, and jank's generated cast names it, which fails to
-  compile. Try deducing the member pointer inside C++ (pass the class and
-  signal name to a macro emitting `&T::signal`), or drop the tag in the
-  functor's arity.
-- Keep string-based `qt/on!` for dynamic classes and the REPL.
-- **Done when:** public and private signals connect, one handler error is
-  reported without breaking the connection, and disconnect works by key like
-  `qt/off!`.
+| Category | Representation | Lifetime |
+|----------|---------------|----------|
+| Plain values | Strings, numbers, keywords, maps, vectors | Immutable copies |
+| QObject references | Checked integer ids | Weak; invalid after destruction (`QPointer`) |
+| Borrowed native pointers | Typed pointer inside `native/with`, paint, overrides | Only for the dynamic extent of the call; must not escape |
+| Native resources (`QImage`, `QIcon`, `QFont`, `QPixmap`, `QByteArray`) | **Open:** owned opaque handle vs. data | See experiment E1 |
+| Arbitrary jank values in `QVariant` | **Open:** GC-rooted wrapper | See experiment E2 |
 
-## Phase 3: generated native subclasses for virtual overrides
+Rules:
+- Never convert `QByteArray` to a string implicitly; arbitrary bytes don't
+  survive text conversion. It is a native resource with explicit `->string`
+  (UTF-8, throws on invalid data) and `->bytes`.
+- Large implicitly shared types (`QImage`, `QPixmap`) are not converted to
+  data. They copy cheaply as native values; converting them would not.
+
+### 0.3 Errors
+
+Users can currently meet `jank.runtime.object_ref` (ex-info),
+`std::exception`, `jank.error_ref`, and asynchronous `on-error` reports.
+
+**Decision:**
+- Every public entry point throws ex-info. Native exceptions are translated at
+  the layer boundary.
+- Common keys: `:id :class :property :signal :method :phase`. `:phase` is one
+  of `:convert`, `:call`, `:handler`, `:override` or `:task`.
+- Handler and override exceptions never unwind through Qt. They are reported
+  through `on-error` with the same keys.
+- When one handler fails, the remaining handlers for that signal still run.
+  This is a **change**: today `dispatch!` is a plain `doseq`, so the first
+  throw skips later handlers. Overrides return a declared safe value (see
+  phase 3).
+- **Verified:** a throwing `convert<T>::from_object` surfaces as a catchable
+  `std::exception`, so conversion failures can be translated.
+- **Verified hazard:** a string *literal* bypasses jank's conversion traits.
+  `(cpp/lighter "nope")` used `QColor(const char *)` and quietly produced
+  `#000000`, while the same value computed at runtime threw. Phase 1 must
+  either route literals through the trait, for example with
+  `(cpp/cast cpp/QColor ...)`, or document the difference.
+
+### 0.4 Execution model
+
+All synchronous calls go through `qt/gui`, which blocks the caller and can
+time out. Waiting on a worker from the GUI thread while that worker calls
+`qt/gui` deadlocks until the timeout ("GUI thread busy"; hit while writing
+`native-test`).
+
+**Decision:** blocking cross-thread calls remain for the REPL and simple
+code. Application code uses tasks (phase 4) and batched operations, and the
+GUI thread never waits on a worker.
+
+### 0.5 JIT / AOT / REPL capabilities
+
+| Operation | JIT / REPL | AOT | From runtime data |
+|-----------|-----------|-----|-------------------|
+| Runtime metadata class (`dynamic`) | yes | yes | yes |
+| `defnative` declaration | yes | yes, compiled in | no |
+| moc-backed class (`defqobject`, `moc/raw`) | yes; needs the moc binary while compiling | yes; no moc at runtime | no |
+| Generated virtual overrides (phase 3) | yes, with staging rules | yes, compiled in | no |
+| Redefining a native class in place | no: new class name | no | – |
+| Redefining a handler var | yes | only with `--runtime dynamic` (the static runtime has no `eval`) | – |
+
+Staging rules (see [gotchas](jank-gotchas.md)):
+- A macro cannot both declare C++ and reference it in the same expansion.
+- `cpp/raw` affects one global C++ environment.
+- **Verified:** evaluating `defnative` or an identical `cpp/raw` struct twice
+  in one process succeeds. Repeated evaluation through nREPL
+  (`require :reload`) still needs a test.
+
+## Phase 1: shared conversions and native resources
+
+**Goal:** one conversion layer used by `get`/`set!`, signal arguments,
+`native/with` and generated classes, implementing the 0.1 representations.
+
+- Specialize `jank::runtime::convert<T>` in a public-header
+  `src/jank_qt/convert.hpp`, included by `kernel.hpp` so every translation
+  unit sees the same specializations before first use. This is a one-definition
+  and include-order rule, not just a naming concern: jank-qt owns these
+  specializations.
+- Types: `QString`, `QStringList`, `QColor` (string; keyword names such as
+  `:red`), `QPoint(F)`, `QSize(F)`, `QRect(F)`, `QUrl`, the date and time
+  types, and enums and `QFlags<T>` as keywords and keyword sets, matching
+  `convert.jank`.
+- Then refactor `jqt::to_jank`/`from_jank` (`kernel.hpp`) to use the same
+  traits, so the QVariant path and the typed path cannot drift.
+- Implement the chosen native-resource representation (E1), starting with
+  `QByteArray` and `QImage`.
+- Keep the explicit escapes (`cpp/jqt.qstr`, `cpp/jqt.str`) for code that wants
+  no hidden conversion.
+- **Tested:** with `convert<QString>`, `(cpp/greet (str "λ"))` returned the
+  jank string `"hi λ"`. The method must be called on a typed pointer:
+  `(.addItem c s)` failed on an untyped `object_ref`, but works inside
+  `native/with`.
+- **Done when:**
+  - a round-trip test covers each type through both `qt/get` and `native/with`,
+    including non-ASCII text;
+  - invalid runtime input throws ex-info with `:phase :convert`;
+  - literal input behaves the same or the difference is documented;
+  - the existing suites pass after the `to_jank` change.
+
+## Phase 2: typed native interop
+
+**Goal:** compile-time-checked access that is pleasant enough to use from
+application code, beyond `native/with`.
+
+- **Signals:** `(qt/connect! c :QComboBox/current-index-changed f)`.
+  - Kebab-case keywords map to C++ names, as in the rest of the API.
+  - Overloaded signals take an explicit parameter list, e.g.
+    `[:QComboBox/activated [:int]]`.
+  - Connections use the receiver as context, are keyed like `qt/on!`, and are
+    removed with `qt/off!`.
+  - Exact C++ spelling stays available in the escape hatch.
+  - **Tested:** a public signal from the `#cpp` member pointer fired with `[0 1]`.
+  - **Tested:** private signals (`QTimer::timeout`, `objectNameChanged`) connect
+    when the member pointer is taken in C++ and the functor has the exact
+    public arity. A variadic functor fails because Qt passes the
+    `QPrivateSignal` tag.
+  - So the generator emits one functor per signal arity, with argument types
+    taken from `QtPrivate::FunctionPointer<S>::Arguments` minus a trailing tag.
+- **Methods and constructors:** typed calls through `native/with` for
+  constructors and static methods, with phase 1 conversions applied. Returned
+  QObject pointers convert back to weak ids.
+- **Enums and flags:** keyword and keyword-set conversion for enum and
+  `QFlags<T>` parameters (phase 1 traits).
+- **Batching:** `(qt/batch! [[:set! id {...}] [:make ...] ...])` applies many
+  operations in one GUI-thread call, instead of one blocking round trip per
+  property.
+- Keep string-based `qt/on!` for runtime classes and REPL exploration.
+- **Done when:** public, private and overloaded signals connect and disconnect
+  by key; one handler error is reported without breaking the connection; and
+  benchmark B2 shows batching beats per-call `set!`.
+
+## Phase 3: native classes
+
+### 3a. Curated generated overrides
 
 **Goal:** close [parity gap 1](pyside-parity.md#1-virtual-overrides-of-native-base-classes-largest-gap)
-in general, replacing the hand-written paint and model wrappers with one
-macro.
+for a known set of virtual functions, replacing the hand-written paint and
+model wrappers.
 
 ```clojure
 (defwidget Canvas QWidget
-  {:paintEvent    #'paint!        ; (fn [self painter event])
-   :mousePressEvent #'press!
-   :sizeHint      #'size-hint})   ; returns [w h] via phase 1
+  {:paint-event       #'paint!         ; (fn [self painter event])
+   :mouse-press-event #'press!
+   :size-hint         #'size-hint})    ; returns {:width :height}
 ```
 
-- The macro emits `struct Canvas : QWidget { void paintEvent(QPaintEvent *) override; ... }`
-  through `cpp/raw`. Each override calls its var through `jqt::guard`, and
-  falls back to the base implementation when the var is unbound or the
-  handler returns `:default`.
-- Pointer arguments (`QPainter *`, events) are valid only during the call,
-  under the same lifetime rule as `paint` and `native/with`.
-- Register a factory like `defqobject` does, so `qt/make :Canvas` works.
-- Handlers are vars, so redefining one at the REPL changes live widgets. The
-  override set is fixed when the class compiles; changing it needs a new
-  class name, as `defqobject` already requires.
-- Public headers only, works in AOT binaries, no moc.
-- Then re-implement `paint` and `model` on top of it, and check that their
-  existing tests pass unchanged.
-- **Done when:** `paint-test` and `model-test` pass on generated classes, and
-  a new test covers the base-class fallback, an override that throws, and
-  `QThread::run`.
+A uniform trampoline is not enough. Each supported virtual function gets a
+registry entry describing:
+- the exact C++ signature (const, reference, `noexcept`, overload);
+- how its arguments convert (borrowed pointer or phase 1 value);
+- how the result converts;
+- its **fallback policy** when the handler is unbound, returns `:default` or
+  throws. The policy is one of: the base implementation, a safe value (`0`,
+  invalid `QVariant`, `false`), or *required*. Pure virtuals such as
+  `rowCount` and `data` have no base implementation.
 
-## Phase 4: Clojure-idiomatic surface
+Constraints:
+- Virtual functions can run during construction, before handlers or state are
+  attached. Trampolines must check for that and use the fallback.
+- Public names are kebab-case; native names stay internal.
+- Pointer arguments are borrowed (0.2).
+- Handlers are vars and can be redefined live. The override set is fixed when
+  the class compiles.
+- Generated overrides without `Q_OBJECT` cannot add signals, slots or
+  properties. That needs 3b.
+- `QThread::run` is out of scope. Running jank on Qt-created threads has
+  unverified Boehm GC behaviour (see [threads](qt-api/threads.md)) and
+  conflicts with the single-owner model.
 
-Independent items, in order of value:
+**Done when:** `paint-test` and `model-test` pass unchanged on generated
+classes. A new test covers the fallback, an override that throws, a
+construction-time call and a pure virtual with a missing handler.
 
-1. **Declarative UI.** A hiccup-like tree kept in sync with an atom:
-   `(qt/mount! root (fn [state] [:QWidget {:layout :vbox} [:QLabel {:text (:title state)}]]))`.
-   Diff by position and `:key`, then apply with `qt/set!`, `make` and
-   `destroy!`. This fills the README's "reactive-state, declarative-mount"
-   gap, and should come with an ADR.
-2. **Keywords instead of signature strings:** `(d/invoke! o :step)`,
-   `(d/emit! o :done)`, `(d/super ::Child :step)`. This is unambiguous
-   because overloads are banned. Keep accepting strings for compatibility.
-3. **Composition first in docs:** present spec merging as the default way to
-   share members, and `:extends` for when Qt must see the hierarchy.
-4. **Data-driven layouts:** `:layout [:grid ...]` with row and column
-   positions as data.
+### 3b. Unified class DSL
+
+PySide lets one class combine a native base, virtual overrides and new
+metadata. Today that takes two objects. A single spec should cover the base
+class, constructors, overrides, properties, signals and slots, with an
+explicit backend:
+
+| Backend | Base | Overrides | New metadata | Needs |
+|---------|------|-----------|--------------|-------|
+| `:generated` | Any public class | Registry (3a) | no | Public headers |
+| `:moc` | Any public class | Registry (3a) | yes | moc while compiling; generalizes `defqobject`, which now hardcodes `public QObject` |
+| `:runtime` | QObject / runtime classes | `:overrides` of runtime handlers | yes | Private headers |
+
+When a spec asks for something its backend can't do, it fails with an error
+naming the backend that can. Capabilities are visible, not hidden.
+
+## Phase 4: tasks and asynchronous resources
+
+Implement the [`jank-qt.task` proposal](qt-api/threads.md#proposed-jank-qttask-api-not-implemented):
+- background work whose results are delivered on the GUI thread;
+- cooperative cancellation and progress;
+- "latest result wins" resources for searches and loads;
+- backpressure, so producers can't flood the event queue (bounded queue or
+  coalesced delivery);
+- errors with `:phase :task` (0.3);
+- disposal tied to an owner object's destruction.
+
+**Done when:** the threads guide's proposal tests pass, a flood test stays
+bounded, and cancelling a task delivers no further callbacks.
+
+## Phase 5: declarative UI and Clojure conveniences
+
+Built on phases 0–4. Order:
+
+1. **Data-driven construction, not reactive:**
+   `(qt/build [:QWidget {:layout :vbox} [:QLabel {:text "x"}]])` returns ids.
+   This is useful on its own and fixes the tree format.
+2. **Design ADR for reconciliation**, covering:
+   - stable identity and `:key` reordering;
+   - keeping Qt-local state (selection, scroll, focus);
+   - omitted property vs `nil` (omitted means "leave as is"; `nil` means reset);
+   - layout moves and reparenting;
+   - swapping handlers without duplicate connections;
+   - render scheduling and coalescing;
+   - disposing tasks and resources;
+   - pure view functions vs effects;
+   - incremental updates through `qt/batch!`.
+3. **`qt/mount!`** implementing that ADR.
+4. **Keywords instead of signature strings:** `(d/invoke! o :step)`,
+   `(d/emit! o :done)`, `(d/super ::Child :step)`. This is unambiguous because
+   overloads are banned. Strings stay accepted.
+5. **Composition first in docs:** spec merging as the default way to share
+   members; `:extends` when Qt must see the hierarchy.
+6. **Data-driven layouts:** `:layout [:grid ...]` with positions as data.
+
+## Experiments (before the dependent phase)
+
+| Id | Question | Blocks |
+|----|----------|--------|
+| E1 | Can an opaque box own a native resource (`QImage *`) and free it when GC'd? Boehm finalizers through jank are untested. The fallback is explicit `release!` plus ownership by a parent object. | 0.2, phase 1 resources |
+| E2 | Can a jank value stored in a `QVariant` stay GC-rooted while only Qt holds it (models, `setProperty`)? Run in a throwaway process with forced collections. | parity item 3, phase 1 |
+| E3 | Does repeated `defnative`/`defwidget` evaluation through nREPL `require :reload` work? | 0.5, phase 3 |
+| E4 | Can a moc-backed class derive from `QWidget` and override virtuals in the same macro expansion, in JIT and AOT? | 3b `:moc` |
+
+## Benchmarks
+
+Add `bench/` programs and record baselines before phase 1, so implicit
+conversions can't add cost unnoticed:
+
+| Id | Measures |
+|----|----------|
+| B1 | `qt/get`/`set!` per call vs `native/with` |
+| B2 | 100 property writes: per-call vs `qt/batch!` |
+| B3 | Signal delivery through `qt/on!` vs typed connect |
+| B4 | Model `data` calls over 10k rows |
+| B5 | Paint display list of 10k commands |
+| B6 | `QString` and container conversion, implicit vs explicit |
+| B7 | Reconciling a 1k-node tree (phase 5) |
+
+Hot paths (paint, model `data`) keep explicit, scoped C++ computation.
+Implicit conversion is for ergonomics, not for inner loops.
 
 ## Out of scope
 
-- Generating per-class jank wrappers for all of Qt (PySide's bindings).
-  Phases 1–3 make direct interop pleasant enough that this isn't needed.
-- QML registration ([parity gap 8](pyside-parity.md)), which is a separate
-  track.
+- Generated jank wrappers for all of Qt (PySide's bindings). Phases 1–3 make
+  direct interop pleasant enough.
+- QML registration ([parity gap 8](pyside-parity.md)), a separate track.
+- Running jank on Qt-owned threads (`QThread::run`, `QtConcurrent`) until the
+  threads guide's GC check passes.
 
 ## Status
 
 | Phase | Item | Status |
 |-------|------|--------|
-| 1 | Qt value-type conversions | `QString` tested |
-| 2 | Signal connections checked at compile time | public signals tested; private signals blocked |
-| 3 | Generated native subclasses | planned |
-| 4 | Declarative UI, keyword signatures, composition docs, layouts | planned |
+| 0 | Contracts ADR | not started; probes for 0.3 and 0.5 done |
+| 1 | Conversions and native resources | `QString` tested; E1 and E2 open |
+| 2 | Typed interop | public and private signal connect tested; generator not started |
+| 3a | Curated overrides | planned |
+| 3b | Unified class DSL | planned; E4 open |
+| 4 | Tasks | proposal in [threads](qt-api/threads.md) |
+| 5 | Declarative UI and conveniences | planned |
