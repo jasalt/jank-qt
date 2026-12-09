@@ -25,10 +25,11 @@
 (defmacro with
   "Bind sym to the object id's C++ pointer, checked with qobject_cast, and
    run body on the GUI thread. Returns body's value, which must be a jank
-   value: convert QStrings with cpp/jqt.str, enums with cpp/cast cpp/int.
+   value. Qt value types (QString, QSize, QColor, ...) convert implicitly
+   (see convert.hpp); convert enums with cpp/cast cpp/int.
 
    (with [c QComboBox id]
-     (cpp/.addItem c (cpp/jqt.qstr \"one\"))
+     (cpp/.addItem c (str \"one\"))
      (cpp/.count c))
 
    Several bindings may be given: (with [a QLabel x b QWidget y] ...).

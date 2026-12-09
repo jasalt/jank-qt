@@ -27,15 +27,15 @@
         label (qt/make :QLabel {:text "hi"} w)]
     ;; Non-slot methods with QString arguments and results.
     (n/with [c QComboBox combo]
-      (doseq [s ["alpha" "beta" "λ"]] (cpp/.addItem c (cpp/jqt.qstr s)))
+      (doseq [s ["alpha" "beta" "λ"]] (cpp/.addItem c s))
       (cpp/.setMaxVisibleItems c 2))
     (assert (= 3 (n/with [c QComboBox combo] (cpp/.count c))))
-    (assert (= "λ" (n/with [c QComboBox combo] (cpp/jqt.str (cpp/.itemText c 2)))))
+    (assert (= "λ" (n/with [c QComboBox combo] (cpp/.itemText c 2))))
     (assert (= 2 (n/with [c QComboBox combo] (cpp/.maxVisibleItems c))))
     ;; Reflection sees changes made natively, and vice versa.
     (assert (= 3 (qt/get combo :count)))
     (qt/set! combo :current-index 1)
-    (assert (= "beta" (n/with [c QComboBox combo] (cpp/jqt.str (cpp/.currentText c)))))
+    (assert (= "beta" (n/with [c QComboBox combo] (cpp/.currentText c))))
     ;; Enums: pass scoped values, read back as ints.
     (n/with [c QComboBox combo]
       (cpp/.setSizeAdjustPolicy c cpp/QComboBox.AdjustToContents))

@@ -10,7 +10,7 @@ to get a typed pointer from an object id. Public Qt headers only.
 (require '[jank-qt.native :as n])
 
 (n/with [c QComboBox combo]                 ; combo is an object id
-  (cpp/.addItem c (cpp/jqt.qstr "one"))
+  (cpp/.addItem c (str "one"))             ; jank string -> QString
   (cpp/.setSizeAdjustPolicy c cpp/QComboBox.AdjustToContents)
   (cpp/.count c))                          ; => 1, a jank value
 ```
@@ -42,14 +42,45 @@ the `with` (see [gotchas](../jank-gotchas.md)).
 
 ## Converting values
 
+jank-qt teaches jank's interop (`jank::runtime::convert<T>`, in
+`src/jank_qt/convert.hpp`) to convert common Qt value types both ways, using
+the same shapes as `qt/get`:
+
 | C++ | jank |
 |-----|------|
-| `QString` argument | `(cpp/jqt.qstr s)` |
-| `QString` result | `(cpp/jqt.str q)` |
+| `QString` | string |
+| `QStringList` | vector of strings |
+| `QPoint`, `QSize`, `QRect` | `{:x :y}`, `{:width :height}`, `{:x :y :width :height}` (integers) |
+| `QPointF`, `QSizeF`, `QRectF` | the same maps (numbers) |
+| `QColor` | `"#rrggbb"`/`"#aarrggbb"`; arguments also take names and keywords (`:dark-blue`) |
+| `QUrl` | string |
+| int, double, bool | pass and return directly |
 | enum argument | `cpp/QComboBox.AdjustToContents` (scoped name) |
 | enum result | `(cpp/cast cpp/int e)` |
-| int, double, bool | pass and return directly |
 | `QObject *` result | `(cpp/jqt.id_of p)` turns it into a handle |
+
+Arguments convert implicitly; so do results returned from the body.
+Where jank needs the C++ type explicitly (for example `cpp/.resize`'s
+overloads), use `(cpp/cast cpp/QSize {:width 64 :height 48})`.
+
+A value that doesn't fit throws `jqt::convert_error` (a `std::exception`):
+
+```clojure
+(try (n/with [w QWidget id] (cpp/.resize w (cpp/cast cpp/QSize {:width 1.5 :height 2})))
+     (catch cpp/jqt.convert_error e (cpp/.what e)))
+```
+
+**String literals bypass the conversion.** jank passes a literal to C++ as
+`const char *`, so Qt's own constructors handle it: a function taking
+`QColor` given the literal `"nope"` receives an invalid (black) color without
+an error. Values computed at runtime always go through the checked
+conversion. When the
+difference matters, use a runtime value (`(str "...")`) or
+`cpp/cast` to the Qt type.
+
+`QByteArray` is deliberately not converted: arbitrary bytes are not text.
+`cpp/jqt.qstr` and `cpp/jqt.str` remain for code that wants no implicit
+conversion.
 
 ## Rules
 

@@ -74,7 +74,7 @@ only public Qt APIs—no moc or private headers. See [the model guide](docs/qt-a
 
 Methods that reflection can't reach, such as `QComboBox::addItem`, enums and
 other non-slot API, are available through jank's `cpp/` interop.
-`(jank-qt.native/with [c QComboBox id] (cpp/.addItem c (cpp/jqt.qstr "x")))`
+`(jank-qt.native/with [c QComboBox id] (cpp/.addItem c (str "x")))`
 binds a checked, typed pointer for one body on the GUI thread. Public headers
 only. See [the native guide](docs/qt-api/native.md).
 
