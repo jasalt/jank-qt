@@ -101,9 +101,8 @@
         (qt/later! 0
           (fn []
             (reset! queued false)
-            (let [v @slot]
+            (let [[v _] (swap-vals! slot (constantly nil))]
               (when (and (not (silenced? t)) (some? v))
-                (reset! slot nil)
                 (when-let [f (get (:opts t) k)]
                   (let [[r e] (capture #(apply f v))]
                     (when (= :error r) (report! t e))))))))))))
