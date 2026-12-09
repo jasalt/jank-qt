@@ -176,3 +176,29 @@ Both are `integer?` in jank. Native code that switches on
 `object_type` must handle `object_type::small_integer` and
 `object_type::integer` (likewise `small_real`/`real`); prefer helpers like
 `jank::runtime::is_integer` / `to_int` and `is_number` / `to_real()`.
+
+## `convert<T>` specializations must be visible before first use
+
+jank converts a C++ type implicitly only when
+`jank::runtime::convert<T>` is specialized. Each module compiles its own C++,
+so a module that calls a function taking `QString` needs the specialization
+in its own includes:
+
+```clojure
+(ns app (:include "QWidget"))                  ;; error: undefined template convert<QString>
+(ns app (:include "jank_qt/native.hpp" ...))   ;; ok: includes kernel.hpp -> convert.hpp
+```
+
+A specialization is global to the process, so define each one in exactly one
+header. jank-qt owns those in `src/jank_qt/convert.hpp`.
+
+## String literals skip `convert<T>`
+
+```clojure
+(cpp/same-color "nope")        ;; QColor(const char *): invalid, no error
+(cpp/same-color (str "nope"))  ;; convert<QColor>: throws jqt::convert_error
+```
+
+The analyzer passes a literal as `const char *` to the C++ overload set
+instead of using the trait. Use a runtime value or `cpp/cast` when the
+conversion's checking matters.
