@@ -1,5 +1,9 @@
 # Using Qt moc directly from jank
 
+This guide describes the retained **raw C++** API and reference demos. For the
+new declaration DSL, see [defqobject](defqobject.md). Both use the same moc
+pipeline; neither is the planned moc-free/PySide-style prototype.
+
 ## Result
 
 Feasible, implemented, and verified in both JIT and AOT. `jank-qt.moc/raw`
@@ -8,7 +12,8 @@ expansion, and expands into `cpp/raw` containing the declaration followed by
 the generated implementation. No intermediate header, generated source file,
 or separate native library is required.
 
-This is an optional facility, not a change to the fixed widget kernel. The
+The raw facility remains optional. The additional `defqobject` layer registers
+custom factories alongside the fixed widget kernel. The
 D-Bus demo also uses `moc/raw`: its receiver declaration lives in
 `examples/jank_qt/dbus_monitor.jank`. The same macro input includes
 `src/jank_qt/dbus.hpp` after the receiver declaration for message conversion
@@ -132,8 +137,9 @@ can print an uncaught exception and nevertheless exit zero.
 - This is C++ embedded in jank, not a generator from jank function definitions.
 - Native classes are fixed once loaded. Changing slot signatures, signals, or
   properties requires a fresh process. Redefine jank handlers instead.
-- No automatic fresh class names, reload machinery, QObject DSL, or custom
-  meta-object implementation was introduced.
+- `raw` has no automatic fresh class names or reload machinery. The separate
+  `defqobject` DSL generates classes through this same pipeline; it is not a
+  custom runtime meta-object implementation.
 - Native callbacks must not retain unrooted jank objects. The example resolves
   a jank var on every signal; it does not capture a jank closure in Qt's heap.
 - All native object creation/use/destruction in the example runs on the GUI

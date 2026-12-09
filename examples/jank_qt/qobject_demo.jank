@@ -1,0 +1,37 @@
+(ns jank-qt.qobject-demo
+  "The defqobject counterpart of moc-demo: no hand-written C++ or bridge."
+  (:require [jank-qt.core :as qt]
+            [jank-qt.moc :as moc]))
+
+(moc/defqobject DslCounter
+  (property value :int {:default 0 :notify changed})
+  (signal changed [value :int])
+  (slot advance [] #'advance-counter!)
+  (invokable resetValue [value :int] #'reset-counter!))
+
+(defn advance-counter! [self]
+  (qt/set! self :value (inc (qt/get self :value))))
+
+(defn reset-counter! [self value] (qt/set! self :value value))
+
+(defonce counter (atom nil))
+(defonce label (atom nil))
+(defn changed! [value]
+  (when @label (qt/set! @label :text (str "DSL signal: " value))))
+(defn advance! [] (moc/invoke! @counter "advance()"))
+(defn close! [] (when @counter (qt/destroy! @counter) (reset! counter nil)))
+
+(defn ui []
+  (let [w (qt/make :QWidget {:layout :vbox :window-title "defqobject (moc-backed)"})
+        c (qt/make :DslCounter {} w)
+        l (qt/make :QLabel {:text "DSL signal: 0"} w)
+        b (qt/make :QPushButton {:text "Invoke generated slot"} w)]
+    (reset! counter c)
+    (reset! label l)
+    (qt/on! c :changed #'changed!)
+    (qt/on! b :clicked #'advance!)
+    (qt/show! w)
+    w))
+
+(defn -main [& _]
+  (try (qt/run! ui {:nrepl? true}) (finally (close!))))

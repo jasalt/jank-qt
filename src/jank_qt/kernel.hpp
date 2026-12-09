@@ -70,6 +70,14 @@ namespace jqt
   inline char arg0[]{ "jank-qt" };
   inline char *argv[]{ arg0, nullptr };
   inline std::unordered_map<long long, QPointer<QObject>> objects;
+  // Optional generated QObject classes, registered by jank-qt.moc/defqobject.
+  using object_factory = QObject *(*)();
+  inline std::unordered_map<std::string, object_factory> custom_classes;
+  inline bool register_class(char const *name, object_factory factory)
+  {
+    custom_classes[name] = factory;
+    return true;
+  }
   inline long long next_id{ 1 };
   inline std::exception_ptr pending_exception;
 
@@ -166,6 +174,8 @@ namespace jqt
 #define JQT_CREATE(T) if(!o && !std::strcmp(name, #T)) o = new T;
     JQT_CLASSES(JQT_CREATE)
 #undef JQT_CREATE
+    if(!o)
+      if(auto it = custom_classes.find(name); it != custom_classes.end()) o = it->second();
     if(!o) return 0;
     if(parent)
     {

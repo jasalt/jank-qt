@@ -12,6 +12,33 @@ jank, and the generated signal calls a live jank var. No generated files or
 extra build step are needed. See [docs/qt-api/moc.md](docs/qt-api/moc.md) for the API,
 JIT/AOT findings, live-redefinition example, and limitations.
 
+## QObject definitions without C++ strings
+
+`./dev qobject-demo` is the DSL counterpart to the retained raw `moc-demo`;
+`./dev qobject-events` demonstrates typed signal → slot → property flow.
+Both also run standalone via `./run`.
+
+```clojure
+(moc/defqobject Counter
+  (property value :int {:default 0 :notify changed})
+  (signal changed [value :int])
+  (slot advance [] #'advance!))
+
+(defn advance! [self]
+  (qt/set! self :value (inc (qt/get self :value))))
+;; In Qt setup: (def c (qt/make :Counter))
+;; (moc/invoke! c "advance()")
+```
+
+Require `[jank-qt.moc :as moc]` and `[jank-qt.core :as qt]`. This generates a
+real moc-backed QObject, registered for the existing handle/property/signal
+API. Behavior lives in redefinable jank vars; native class shape stays fixed.
+See [the DSL guide](docs/qt-api/defqobject.md) and
+[ADR](docs/adr/2026-12-09-defqobject-moc-backed-qobject-dsl.md).
+A PySide-style **moc-free** backend is a separate next prototype, not part of
+this implementation. Raw examples remain available for comparison and custom
+native integrations.
+
 ## D-Bus signal workbench
 
 Run `./dev dbus-monitor` for a QtDBus session-bus signal viewer with nREPL,
@@ -130,4 +157,4 @@ Tested on Linux x86-64, Fedora 44, Qt 6.11.2, with `QT_QPA_PLATFORM=offscreen`:
 
 ## Limits
 
-The class whitelist is the `JQT_CLASSES` X-macro in `src/jank_qt/kernel.hpp`; adding a class takes one entry and a rebuild. There is no `moc`, custom-signal, QML, custom-paint, reactive-state, or declarative-mount support. C++ header changes require recompilation and are not REPL-redefinable (`build.sh` clears the affected module cache). Only one `QApplication` and one active event loop are supported. `start!` requires a fresh process and cannot be restarted after stopping. `run!` may be called again only on the original application thread. After the loop stops, calls from other threads fail rather than touching Qt objects on the wrong thread.
+The class whitelist is the `JQT_CLASSES` X-macro in `src/jank_qt/kernel.hpp`; adding a class takes one entry and a rebuild. The fixed kernel has no QML, custom-paint, reactive-state, or declarative-mount support. Optional `jank-qt.moc` adds custom QObject classes/signals through `raw` or `defqobject`; the latter supplements the whitelist with a runtime factory registry. C++ header changes require recompilation and are not REPL-redefinable (`build.sh` clears the affected module cache). Only one `QApplication` and one active event loop are supported. `start!` requires a fresh process and cannot be restarted after stopping. `run!` may be called again only on the original application thread. After the loop stops, calls from other threads fail rather than touching Qt objects on the wrong thread.

@@ -1,6 +1,9 @@
 (ns jank-qt.moc
-  "Optional moc-backed C++ declarations. Native types are not hot-reloadable."
-  (:include "jank_qt/moc.hpp"))
+  "Optional moc-backed C++ declarations and a typed QObject DSL.
+   Native type declarations are fixed; slot behavior resolves live jank vars."
+  (:require [jank-qt.core :as qt]
+            [jank-qt.qobject :as qobject])
+  (:include "jank_qt/moc.hpp" "jank_qt/qobject.hpp"))
 
 (defmacro raw
   "Compile a literal C++ declaration plus its moc output via cpp/raw.
@@ -10,3 +13,43 @@
    (when-not (and (string? source) (string? options))
      (throw (ex-info "moc/raw requires literal source and options strings" {})))
    (list 'cpp/raw (cpp/jqt_moc.generate source options))))
+
+(defmacro defqobject
+  "Define a moc-backed QObject class, registered for qt/make.
+   (property value :int {:default 0 :notify changed})
+   (signal changed [value :int])
+   (slot advance [] #'advance!)
+   (invokable reset [value :int] #'reset!)
+   Handlers receive this object's handle followed by converted arguments.
+   Supported types: :int, :double, :bool, :string. Methods return void.
+   Names are native identifiers; class declarations require a fresh process
+   when reloaded. Redefine handler vars instead."
+  [class-name & declarations]
+  (let [source (qobject/source (str (ns-name *ns*)) class-name declarations)
+        fingerprint (hash source)
+        guard (str "JQT_DEFQOBJECT_" class-name)
+        generated (cpp/jqt_moc.generate source "")]
+    (list 'cpp/raw
+          (str "#ifndef " guard "\n#define " guard " " fingerprint "ULL\n"
+               generated "\n#elif " guard " != " fingerprint "ULL\n"
+               "#error defqobject declaration changed: restart the process\n#endif\n"))))
+
+(defn dispatch-slot! [ns-name var-name self args]
+  (let [s (symbol ns-name var-name)
+        v (find-var s)]
+    (when-not v (throw (ex-info "defqobject: slot handler var not found" {:var s :id self})))
+    (apply v self args))
+  nil)
+
+(defn invoke!
+  "Call a void Qt method using its exact native signature, on the GUI thread.
+   Supported argument types match defqobject. Example: (invoke! c \"advance()\")."
+  [id signature & args]
+  (qt/gui #(cpp/jqt_qobject.invoke (cpp/cast cpp/long id) signature (vec args) false))
+  nil)
+
+(defn emit!
+  "Emit a native signal using its exact signature. Does not update properties."
+  [id signature & args]
+  (qt/gui #(cpp/jqt_qobject.invoke (cpp/cast cpp/long id) signature (vec args) true))
+  nil)

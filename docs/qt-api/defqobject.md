@@ -1,0 +1,184 @@
+# Defining QObject classes from jank
+
+`jank-qt.moc/defqobject` generates a real QObject subclass through Qt's moc.
+It removes embedded C++ class syntax and callback glue without replacing Qt's
+meta-object system. Requires moc when compiling/loading declarations; ordinary
+AOT execution does not invoke moc.
+
+## Raw versus DSL demos
+
+```sh
+./dev moc-demo          # existing raw C++ declarations + bridge, nREPL
+./dev qobject-demo      # same counter idea, defqobject, nREPL
+./dev qobject-events    # typed event source → slot → property → label
+./run qobject-demo      # standalone AOT versions
+./run qobject-events
+./run-tests            # raw and DSL regressions
+```
+
+The raw examples remain unchanged: `examples/jank_qt/moc_demo.jank` and
+`examples/jank_qt/dbus_monitor.jank`. They show what the generator replaces,
+and remain the escape hatch for arbitrary C++ types and native integration.
+The D-Bus receiver is not a DSL demo: custom D-Bus converters are not part of
+this initial implementation.
+
+## Define a class
+
+```clojure
+(ns example
+  (:require [jank-qt.core :as qt]
+            [jank-qt.moc :as moc]))
+
+(moc/defqobject Counter
+  (property value :int {:default 0 :notify changed})
+  (signal changed [value :int])
+  (slot advance [] #'advance!)
+  (invokable resetValue [value :int] #'reset-value!))
+
+(defn advance! [self]
+  (qt/set! self :value (inc (qt/get self :value))))
+
+(defn reset-value! [self value] (qt/set! self :value value))
+```
+
+Class names are globally unique native names, not jank vars. Define each class
+in one namespace, then require that namespace elsewhere. Use an application
+prefix to avoid class-name collisions. The generated type is a final QObject
+subclass, not a QWidget.
+
+Member and argument names use C++ identifiers (`lastMessage`, not
+`last-message`). Existing Qt APIs use kebab-case keywords (`:last-message`).
+The compiler still diagnoses C++ reserved names or inherited-name conflicts.
+
+### Types
+
+| DSL | Native Qt/C++ | jank |
+|---|---|---|
+| `:int` | `int` | integer (signed 32-bit when calling/emitting) |
+| `:double` | `double` | number |
+| `:bool` | `bool` | boolean |
+| `:string` | `QString` | string |
+
+Parameters alternate names and types: `[text :string urgent :bool]`.
+At most ten parameters; methods return void. No overloads in the DSL yet.
+Unsupported types/options fail at macro expansion rather than silently
+converting to nil.
+
+### Properties
+
+```clojure
+(property count :int)                            ; default 0, countChanged(int)
+(property title :string {:default "hello"})       ; default otherwise ""
+(property enabled :bool {:default true})          ; default otherwise false
+(property ratio :double {:default 1.5})           ; default otherwise 0.0
+(property value :int {:notify changed})
+(signal changed [value :int])                     ; optional explicit declaration
+```
+
+Each property generates native storage, getter, setter, Q_PROPERTY and NOTIFY.
+The setter returns without emitting when `old == new`. NOTIFY takes exactly
+one argument of the property's type. An explicit matching signal is reused;
+otherwise it is generated. Only `:default` and `:notify` are supported options.
+These are stored writable properties; no external atom backing, read-only
+accessors or reset methods yet.
+
+```clojure
+(def c (qt/make :Counter))       ; within qt/run! setup or after qt/start!
+(qt/get c :value)
+(qt/on! c :changed println)
+(qt/set! c :value 4)             ; stores and emits, unless unchanged
+(qt/set-quiet! c :value 5)       ; stores without emitting
+(qt/describe c)
+```
+
+This is notification, not automatic dependency tracking. Reactive libraries
+can bridge it explicitly; the DSL has no dependency graph or batching.
+
+### Slots and invokables
+
+```clojure
+(slot advance [] #'advance!)
+(invokable resetValue [value :int] #'reset-value!)
+```
+
+Both generate void native method stubs. The distinction is the native Qt
+method category (`Slot` versus `Method`/Q_INVOKABLE). Each handler receives
+`[self-handle & converted-arguments]` and its result is ignored.
+
+Handler vars are resolved on every call, not captured in Qt-owned memory.
+Local forward references work. Existing qualified vars, including aliases,
+are resolved during expansion. An unresolved qualified forward reference
+must use its full namespace, not an alias. Missing/non-callable handlers are
+reported through the usual native callback error boundary.
+
+```clojure
+(moc/invoke! c "advance()")
+(moc/invoke! c "resetValue(int)" 10)
+(moc/emit! c "changed(int)" 42)
+```
+
+`invoke!` calls a void Qt method by **exact native signature**, synchronously
+on the GUI thread. `emit!` additionally requires a signal. It emits an event;
+it does **not** update property storage. Both validate argument counts/types.
+Methods with unsupported parameter or return types are rejected. This is not
+a general replacement for all C++ interop.
+
+Generated slot exceptions follow `qt/on-error` and the `:on-error :quit` policy
+of `qt/run!`; they never unwind through Qt's event loop.
+
+### Ownership and cleanup
+
+```clojure
+(def c (qt/make :Counter {} window)) ; parent-owned, like other Qt objects
+(qt/alive? c)
+(qt/off! c :changed)
+(qt/destroy! c)                      ; deleteLater; handle dies after Qt processes it
+```
+
+Factory registration supplements the fixed widget whitelist. All the usual
+handle, property, signal and lifetime APIs work. Do not retain a generated
+object past its parent's lifetime. Qt callbacks hold no jank closures or
+unrooted jank state.
+
+## REPL workflow
+
+From `./dev qobject-demo`, evaluate separately:
+
+```clojure
+(require '[jank-qt.qobject-demo :as demo])
+(require '[jank-qt.core :as qt])
+(demo/advance!)
+
+(alter-var-root #'demo/advance-counter!
+  (fn [_]
+    (fn [self] (qt/set! self :value (+ 10 (qt/get self :value))))))
+
+(demo/advance!)
+```
+
+The native instance and connections survive. Redefine `changed!` to change
+presentation, or `advance-counter!` to change slot behavior.
+
+Identical declarations can be repeated in one JIT session using a generated
+include guard. A changed declaration fingerprint reports “restart the process”.
+Do not treat this as namespace/class hot reload: change behavior via vars,
+restart for native shape changes, and use one class definition per AOT program.
+AOT/JIT caching still follows jank's normal rules.
+
+## Implementation and next experiment
+
+- `src/jank_qt/qobject.jank`: validation and source generator (`source` is
+  public for inspection).
+- `src/jank_qt/moc.jank`: macro, moc compilation, runtime invocation API and
+  live-var dispatch.
+- `src/jank_qt/qobject.hpp`: native dispatch and typed Qt invocation.
+- `src/jank_qt/kernel.hpp`: additive custom factory registry.
+
+`defqobject` currently emits C++ and calls moc; it is **not** a dynamic
+PySide-style binding. The next prototype will explore declaring meta-objects
+without moc. That experiment must still solve native indexes, ownership,
+thread affinity, connection safety and class-shape changes. Runtime generation
+does not automatically make changing a live class safe.
+
+See the [ADR](../adr/2026-12-09-defqobject-moc-backed-qobject-dsl.md) and
+[raw moc guide](moc.md).

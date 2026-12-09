@@ -1,0 +1,126 @@
+(ns jank-qt.qobject
+  "Validation and C++ source generation for the moc-backed QObject DSL."
+  (:require [clojure.string :as str]
+            [jank-qt.convert :as c]))
+
+(def types {:int "int" :double "double" :bool "bool" :string "QString"})
+
+(defn- fail! [message data]
+  (throw (ex-info (str "defqobject: " message) data)))
+
+(defn- identifier [x]
+  (when-not (and (symbol? x) (nil? (namespace x))
+                (re-matches #"[A-Za-z][A-Za-z0-9_]*" (name x)))
+    (fail! "expected an unqualified C++ identifier" {:name x}))
+  (name x))
+
+(defn- cpp-type [t]
+  (or (types t) (fail! "unsupported type" {:type t :supported (keys types)})))
+
+(defn- parameters [params]
+  (when-not (and (vector? params) (even? (count params)) (<= (count params) 20))
+    (fail! "parameters must be [name type ...], maximum 10" {:params params}))
+  (let [pairs (mapv (fn [[n t]] {:name (identifier n) :type t :cpp (cpp-type t)})
+                    (partition 2 params))]
+    (when-not (= (count pairs) (count (distinct (map :name pairs))))
+      (fail! "duplicate parameter name" {:params params}))
+    pairs))
+
+(defn- callback [ns-name form]
+  (when-not (and (seq? form) (= 'var (first form)) (= 2 (count form))
+                (symbol? (second form)))
+    (fail! "slot handler must be a var literal, e.g. #'advance!" {:handler form}))
+  (let [s (second form)
+        resolved (resolve s)
+        ;; jank vars don't currently carry Clojure's :ns/:name metadata.
+        ;; Their printed representation is #'fully.qualified/name.
+        qualified (if resolved (symbol (subs (str resolved) 2)) s)]
+    ;; Local forward declarations need not exist yet. Qualified unresolved
+    ;; names must use the full namespace, not an alias.
+    {:ns (or (namespace qualified) ns-name)
+     :callback (name qualified)}))
+
+(defn- literal [t value]
+  (case t
+    :int (if (and (integer? value) (<= -2147483648 value 2147483647))
+           (str value) (fail! "invalid int default" {:value value}))
+    :double (if (and (number? value) (re-matches #"-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?" (str value)))
+              (str value) (fail! "invalid double default" {:value value}))
+    :bool (if (boolean? value) (if value "true" "false")
+              (fail! "invalid bool default" {:value value}))
+    :string (if (string? value) (str "QString::fromUtf8(" (pr-str value) ")")
+                (fail! "invalid string default" {:value value}))))
+
+(defn- declaration [ns-name form]
+  (when-not (seq? form) (fail! "expected a declaration" {:form form}))
+  (let [[kind n a b & extra] form
+        n (identifier n)]
+    (when (seq extra) (fail! "too many declaration arguments" {:form form}))
+    (case kind
+      signal (do (when (or (not= 3 (count form)) b)
+                   (fail! "signal syntax is (signal name [arg type ...])" {:form form}))
+                 {:kind :signal :name n :params (parameters a)})
+      property (let [t (cpp-type a) opts (or b {})]
+                 (when-not (and (<= 3 (count form) 4) (map? opts)
+                                (every? #{:default :notify} (keys opts)))
+                   (fail! "property options are :default and :notify" {:form form}))
+                 {:kind :property :name n :type a :cpp t
+                  :notify (if-let [notify (:notify opts)] (identifier notify) (str n "Changed"))
+                  :default (literal a (get opts :default (case a :int 0 :double 0.0 :bool false :string "")))})
+      slot (do (when-not (= 4 (count form)) (fail! "slot requires parameters and a var" {:form form}))
+               (merge {:kind :slot :name n :params (parameters a)} (callback ns-name b)))
+      invokable (do (when-not (= 4 (count form)) (fail! "invokable requires parameters and a var" {:form form}))
+                    (merge {:kind :invokable :name n :params (parameters a)} (callback ns-name b)))
+      (fail! "unknown declaration (use signal, property, slot, invokable)" {:form form}))))
+
+(defn- args-source [d]
+  (str/join ", " (map #(str (:cpp %) " " (:name %)) (:params d))))
+
+(defn- method-source [d]
+  (str (if (= :slot (:kind d)) "public slots:\n" "public: Q_INVOKABLE ")
+       "void " (:method d) "(" (args-source d) ") {\n#ifndef Q_MOC_RUN\n"
+       "jqt_qobject::dispatch(" (pr-str (:ns d)) ", " (pr-str (:callback d))
+       ", this, {" (str/join ", " (map #(str "jqt::to_jank(QVariant::fromValue(" (:name %) "))") (:params d)))
+       "});\n#endif\n}\n"))
+
+(defn source
+  "Return validated C++ source. Public for inspection/tests; does not run moc.
+   Class names and member names are native identifiers, not kebab-case."
+  [ns-name class-name forms]
+  (let [class-name (identifier class-name)
+        ds (mapv (fn [form]
+                   (let [d (declaration ns-name form)]
+                     (if (contains? #{:slot :invokable} (:kind d))
+                       (assoc d :method (identifier (second form))) d))) forms)
+        props (filterv #(= :property (:kind %)) ds)
+        explicit (filterv #(= :signal (:kind %)) ds)
+        signals (reduce (fn [ss p]
+                          (let [matching (filter #(= (:notify p) (:name %)) ss)]
+                            (if (seq matching)
+                              (do (when-not (and (= 1 (count matching))
+                                                 (= [(:type p)] (mapv :type (:params (first matching)))))
+                                    (fail! "NOTIFY signal must have exactly the property's type" {:property (:name p)}))
+                                  ss)
+                              (conj ss {:kind :signal :name (:notify p)
+                                        :params [{:name "value" :type (:type p) :cpp (:cpp p)}]}))))
+                        explicit props)
+        methods (filterv #(contains? #{:slot :invokable} (:kind %)) ds)
+        names (concat [class-name] (map :name props) (map #(str "set" (c/pascal (:name %))) props)
+                      (map #(str "m_" (:name %)) props) (map :name signals) (map :method methods))]
+    (when-not (= (count names) (count (distinct names)))
+      (fail! "duplicate or conflicting generated member name (overloads not supported)" {:class class-name}))
+    (str "#include <QObject>\n#include <QString>\n#ifndef Q_MOC_RUN\n#include <jank_qt/qobject.hpp>\n#endif\n"
+         "class " class-name " final : public QObject {\nQ_OBJECT\n"
+         (apply str (for [p props]
+                      (str "Q_PROPERTY(" (:cpp p) " " (:name p) " READ " (:name p)
+                           " WRITE set" (c/pascal (:name p)) " NOTIFY " (:notify p) ")\n")))
+         "public:\n"
+         (apply str (for [p props]
+                      (str (:cpp p) " " (:name p) "() const { return m_" (:name p) "; }\n"
+                           "void set" (c/pascal (:name p)) "(" (:cpp p) " value) { if(m_" (:name p)
+                           " == value) return; m_" (:name p) " = value; emit " (:notify p) "(value); }\n")))
+         (apply str (map method-source methods))
+         "signals:\n" (apply str (map #(str "void " (:name %) "(" (args-source %) ");\n") signals))
+         "private:\n" (apply str (map #(str (:cpp %) " m_" (:name %) " = " (:default %) ";\n") props))
+         "};\n#ifndef Q_MOC_RUN\nnamespace { const bool register_" class-name
+         " = jqt::register_class(" (pr-str class-name) ", +[]() -> QObject* { return new " class-name "; }); }\n#endif\n")))

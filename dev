@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 JANK=${JANK:-jank}
 name=${1:-counter}
-case "$name" in counter|dbus-monitor|moc-demo) ;; *) echo 'usage: ./dev [counter|dbus-monitor|moc-demo]' >&2; exit 1 ;; esac
+case "$name" in counter|dbus-monitor|moc-demo|qobject-demo|qobject-events) ;; *) echo 'usage: ./dev [counter|dbus-monitor|moc-demo|qobject-demo|qobject-events]' >&2; exit 1 ;; esac
 if [[ -z ${JQT_NIX_ENV:-} && $(readlink -f "$(command -v "$JANK")") == /nix/store/* && ! -x target/jank-sys/bin/jank ]]; then
   ./build.sh counter >/dev/null
   [[ -x target/jank-sys/bin/jank ]] && JANK=$PWD/target/jank-sys/bin/jank
