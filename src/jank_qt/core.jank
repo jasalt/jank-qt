@@ -210,38 +210,44 @@
 (defn stop! [] (gui #(cpp/jqt.quit)) nil)
 (def quit! stop!)
 
+(defn- spec-of
+  "Reflect class metadata from a live instance id and cache it by class."
+  [class id]
+  (let [ps (for [i (range (cpp/jqt.prop_count id))
+                 :let [[n kind writable] (cpp/jqt.prop_info id i)]]
+             [(keyword (c/kebab n)) (keyword kind) writable])
+        sigs (for [i (range (cpp/jqt.method_count id))
+                   :let [info (cpp/jqt.signal_info id i)] :when info
+                   :let [[n signature params] info]]
+               {:name (keyword (c/kebab n)) :index i :signature signature :params params})
+        signals (update-vals (group-by :name sigs) #(vec (sort-by (comp count :params) %)))
+        spec {:class class
+              :props (into {} (map (fn [[k kind _]] [k kind]) ps))
+              :read-only (set (keep (fn [[k _ w]] (when-not w k)) ps))
+              ;; keyword -> overloads, fewest params first
+              :signals signals
+              :signal-keys (into {} (mapcat (fn [[signal choices]]
+                                            (map-indexed (fn [i m]
+                                                           [(:index m) (if (zero? i) signal (:signature m))])
+                                                         choices)) signals))}]
+    (swap! class-cache assoc class spec)
+    spec))
+
 (defn- class-spec [class]
   (or (clojure.core/get @class-cache class)
       (let [id (cpp/jqt.make class 0)]
         (when (zero? id) (throw (ex-info (str "jank-qt: unknown class " class) {:class class})))
-        (try
-          (let [ps (for [i (range (cpp/jqt.prop_count id))
-                         :let [[n kind writable] (cpp/jqt.prop_info id i)]]
-                     [(keyword (c/kebab n)) (keyword kind) writable])
-                sigs (for [i (range (cpp/jqt.method_count id))
-                           :let [info (cpp/jqt.signal_info id i)] :when info
-                           :let [[n signature params] info]]
-                       {:name (keyword (c/kebab n)) :index i :signature signature :params params})
-                signals (update-vals (group-by :name sigs) #(vec (sort-by (comp count :params) %)))
-                spec {:class class
-                      :props (into {} (map (fn [[k kind _]] [k kind]) ps))
-                      :read-only (set (keep (fn [[k _ w]] (when-not w k)) ps))
-                      ;; keyword -> overloads, fewest params first
-                      :signals signals
-                      :signal-keys (into {} (mapcat (fn [[signal choices]]
-                                                    (map-indexed (fn [i m]
-                                                                   [(:index m) (if (zero? i) signal (:signature m))])
-                                                                 choices)) signals))}]
-            (swap! class-cache assoc class spec)
-            spec)
-          (finally (cpp/jqt.destroy id))))))
+        (try (spec-of class id)
+             (finally (cpp/jqt.destroy id))))))
 
-(defn- object-spec [id] (class-spec (cpp/jqt.class_name id)))
-(defn- class-name [cls-or-id]
-  (if (keyword? cls-or-id) (name cls-or-id) (cpp/jqt.class_name cls-or-id)))
+;; From the object itself, so objects of classes qt/make can't create
+;; (returned from C++, built with native/make) still work.
+(defn- object-spec [id]
+  (let [class (cpp/jqt.class_name id)]
+    (or (clojure.core/get @class-cache class) (spec-of class id))))
 
 (defn describe [cls-or-id]
-  (gui #(let [spec (class-spec (class-name cls-or-id))]
+  (gui #(let [spec (if (keyword? cls-or-id) (class-spec (name cls-or-id)) (object-spec cls-or-id))]
           {:class (:class spec)
            :props (reduce (fn [m k] (assoc m k :read-only)) (:props spec) (:read-only spec))
            :signals (update-vals (:signals spec) (fn [[m]] (mapv keyword (:params m))))})))

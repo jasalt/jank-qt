@@ -93,6 +93,11 @@ inline bool is_button(QPushButton *b) { return b != nullptr; } }")
         u (n/make QToolBar (str "Tools") w)]
     (assert (= "QToolBar" (n/with [x QObject t] (cpp/.className (cpp/.metaObject x)))))
     (assert (= "Tools" (n/with [x QToolBar u] (cpp/.windowTitle x))))
+    ;; The reflective API works on classes qt/make doesn't know.
+    (assert (= "Tools" (qt/get u :window-title)))
+    (qt/set! u :movable false)
+    (assert (false? (qt/get u :movable)))
+    (assert (= "QToolBar" (:class (qt/describe u))))
     (assert (= w (n/with [x QWidget u] (cpp/.parentWidget x))))
     (assert (thrown? #(n/make QToolBar (str "x") :not-a-widget)))
     (qt/destroy! t)
