@@ -95,7 +95,7 @@ Expected `{:ns #namespace[i], :name x}`. Actual: `{}`.
 Expected `{:line 3, :column …}`. Actual: `nil`, so macro errors can't point at
 the user's source line.
 
-## 5. `class` and `flush` are unported
+## 5. `class`, `flush` and `rseq` are unported
 
 **Status:** not verified.
 
@@ -103,11 +103,14 @@ the user's source line.
 (ns i)
 (defn -main [& _]
   (println (try (class 1) (catch cpp/jank.runtime.object_ref e (ex-message e))))
-  (println (try (flush) (catch cpp/jank.runtime.object_ref e (ex-message e)))))
+  (println (try (flush) (catch cpp/jank.runtime.object_ref e (ex-message e))))
+  (println (try (rseq [1 2]) (catch cpp/jank.runtime.object_ref e (ex-message e)))))
 ```
 
-Actual: `TODO: port class`, then `TODO: port flesh`. The second message also
-has a typo (`flesh`).
+Actual: `TODO: port class`, `TODO: port flesh` and `TODO: port rseq`. The
+second message also has a typo (`flesh`). `rseq` may be covered by the
+umbrella issue [#635](https://github.com/jank-lang/jank/issues/635)
+("[clojure-test-suite] Pending port", open), which doesn't list it by name.
 
 ## Already reported
 

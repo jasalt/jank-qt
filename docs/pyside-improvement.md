@@ -23,7 +23,8 @@ boxing and metadata built at runtime. Python has no other way in. Our
 PySide-style backend inherits those costs:
 
 - **String signatures** (`d/invoke! o "step()"`, `d/emit!`, `d/super`): a typo
-  fails at runtime.
+  fails at runtime. *Now keywords:* `(d/invoke! o :step)`; strings remain for
+  overloaded native methods.
 - **Private headers:** `dynamic.hpp` needs `QMetaObjectBuilder`. jank can
   compile real classes instead, and `moc/raw` already runs moc while macros
   expand, in both JIT and AOT. The runtime builder is still needed in one case:
@@ -289,7 +290,11 @@ bounded, and cancelling a task delivers no further callbacks.
 
 ## Phase 5: declarative UI and Clojure conveniences
 
-Built on phases 0–4. Order:
+Built on phases 0–4. Items 1–4 and 6 are done (4: keywords in `invoke!`,
+`emit!` and `super` of both `moc` and `dynamic`). Also done: [`jank-qt.ui`](qt-api/ui.md)
+(`build`, `mount!`) following the
+[reconciliation ADR](adr/2026-12-09-declarative-ui-reconciliation.md), with
+grid cells, spans, spacing and margins as data. Order:
 
 1. **Data-driven construction, not reactive:**
    `(qt/build [:QWidget {:layout :vbox} [:QLabel {:text "x"}]])` returns ids.
@@ -350,6 +355,9 @@ development machine (offscreen Qt, AOT `-O2`), 2026-12-09:
 | B5 10k polylines: jank paint vs the same in C++ | 490 ms vs 430 ms (validation 16 ms) |
 | B6 2000-char string, implicit vs explicit | 4.2 µs vs 4.5 µs |
 | B6 1000-string vector | 190 µs |
+| B7 `mount!` 1k nodes (100 rows of 9 labels) | 100 ms (`build`: 70 ms) |
+| B7 render, nothing or 2 labels changed | 15 ms (view fn + parse: 5 ms) |
+| B7 render, 100 keyed rows reversed | 15 ms |
 
 Readings:
 - Reflective property access costs ~20 µs (name lookup and metadata), about
@@ -360,6 +368,9 @@ Readings:
   checking.
 - Paint time is dominated by Qt's antialiased raster drawing; jank adds ~12%.
 - Implicit conversion costs the same as the explicit escapes.
+- A 1k-node re-render costs ~15 ms, a third of it in building and parsing the
+  description. Unchanged subtrees are skipped by value equality. That fits
+  interactive updates, not per-frame animation; use paint for that.
 
 Hot paths (paint, model `data`) keep explicit, scoped C++ computation.
 Implicit conversion is for ergonomics, not for inner loops.
@@ -378,8 +389,8 @@ Implicit conversion is for ergonomics, not for inner loops.
 |-------|------|--------|
 | 0 | Contracts ADR | done ([ADR](adr/2026-12-09-jank-native-api-contracts.md)); error `:phase` done |
 | 1 | Conversions and native resources | done: values, [resources](qt-api/resource.md) (E1), jank values in `QVariant` (E2) |
-| 2 | Typed interop | done; B1–B6 baselines recorded (B7 waits for phase 5) |
+| 2 | Typed interop | done; B1–B7 baselines recorded |
 | 3a | Curated overrides | done: [`defwidget`](qt-api/widget.md), paint and model migrated |
 | 3b | Unified class DSL | done: [`defclass`](qt-api/class.md) over `:generated`, `:moc` and `:runtime` |
 | 4 | Tasks | done: [`jank-qt.task`](qt-api/threads.md#jank-qttask) |
-| 5 | Declarative UI and conveniences | planned |
+| 5 | Declarative UI and conveniences | done: [`jank-qt.ui`](qt-api/ui.md) (`build`, `mount!`), keyword method names; composition docs (item 5) open |

@@ -78,6 +78,7 @@ miss. Use `{}` placeholders, or `str`.
 | `(ns-aliases *ns*)` | `TODO: port ns-aliases` | `resolve` the symbol (see vars below) |
 | `(class x)` | `TODO: port class` | `(type x)` (returns e.g. `small_integer`) |
 | `(flush)` | `TODO: port flesh` (sic) | `(cpp/raw "fflush(stdout);")` if really needed |
+| `(rseq v)` | `TODO: port rseq` | `(reverse v)` |
 
 These are runtime errors, so they surface only when the code path runs.
 

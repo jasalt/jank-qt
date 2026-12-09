@@ -85,6 +85,19 @@ describes a class once as data and expands to `defwidget`, `defqobject` or
 `dynamic/define!`. A spec its backend can't build fails with the backends that
 can. See [the class guide](docs/qt-api/class.md).
 
+## Declarative UI
+
+```clojure
+(ui/mount! nil #'view {:watch [state]})   ; view returns [:QWidget {:layout :vbox} [:QLabel {:text …}] …]
+```
+
+`jank-qt.ui/build` creates a widget tree from data; `mount!` re-renders it
+when watched atoms change. It keeps the existing widgets, so typed text,
+selection and focus survive. Keyed children move instead of being recreated,
+and `:on` handlers are replaced, never stacked. See
+[the UI guide](docs/qt-api/ui.md) and
+[ADR](docs/adr/2026-12-09-declarative-ui-reconciliation.md).
+
 ## Native Qt API
 
 Methods that reflection can't reach, such as `QComboBox::addItem`, enums and

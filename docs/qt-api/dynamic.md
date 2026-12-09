@@ -42,9 +42,10 @@ The raw examples (`moc-demo`, `dbus-monitor`) and moc-backed DSL examples
 
 (def obj (qt/make Counter {:value 5}))
 (qt/on! obj :value-changed println)
-(d/invoke! obj "advance()")          ; => nil, prints 6
-(d/invoke! obj "scaled(int)" 10)     ; => 60
-(d/emit! obj "reached(int)" 6)
+(d/invoke! obj :advance)             ; => nil, prints 6
+(d/invoke! obj :scaled 10)           ; => 60
+(d/invoke! obj "scaled(int)" 10)     ; exact signature, for overloaded native methods
+(d/emit! obj :reached 6)
 (qt/set! obj :value nil)             ; reset to default 0
 (qt/describe obj)
 (qt/destroy! obj)
@@ -103,8 +104,8 @@ properties, signals, slots and methods work on subclass instances. That covers
 ```clojure
 (defn base-step! [self] (qt/set! self :count (inc (qt/get self :count))))
 (defn child-step! [self]
-  ((d/super :Child "step()") self)       ; PySide: super().step()
-  (d/emit! self "stepped()"))
+  ((d/super :Child :step) self)          ; PySide: super().step()
+  (d/emit! self :stepped))
 
 (d/define! "Base"  {:properties [{:name "count" :type :int}]
                     :slots [{:name "step" :handler #'base-step!}]})
@@ -120,7 +121,11 @@ properties, signals, slots and methods work on subclass instances. That covers
   `:params` must match it exactly. No metadata is added and the result type is
   inherited. Signals and properties cannot be overridden.
 - New members must not reuse any inherited name. That still means no overloads.
-- `(d/super cls signature)` returns the next implementation up the chain,
+- Methods and signals are named by keyword (`:scaled-by` for `scaledBy`).
+  Keywords are unambiguous because DSL classes have no overloads. For an
+  overloaded native method (`QObject::destroyed`), a keyword throws and
+  lists the signatures; pass one as a string.
+- `(d/super cls :method)` returns the next implementation up the chain,
   resolved on every call. Pass the class that the calling handler belongs to,
   not the instance's class, like Python 2's `super(Class, self)`.
 - The base is resolved when the subclass is defined. A new version of the base

@@ -143,7 +143,11 @@ reported through the usual native callback error boundary.
 (moc/emit! c "changed(int)" 42)
 ```
 
-`invoke!` calls a void Qt method by **exact native signature**, synchronously
+Methods and signals can be named by keyword: `(moc/invoke! c :reset-value
+10)`, `(moc/emit! c :changed 42)`. A keyword names the only method with that
+name; for overloaded native methods it throws and lists the signatures.
+
+`invoke!` calls a void Qt method by keyword or **exact native signature**, synchronously
 on the GUI thread. `emit!` additionally requires a signal. It emits an event;
 it does **not** update property storage. Both validate argument counts/types.
 Methods with unsupported parameter or return types are rejected. This is not
