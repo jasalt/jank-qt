@@ -1,10 +1,60 @@
 (ns jank-qt.paint
-  "Public-API QWidget paintEvent trampoline. Painter lifetime stays in C++."
+  "QWidget with a jank paintEvent. Handlers return drawing commands as data;
+   this namespace validates and interprets them. C++ only owns the painter."
   (:require [jank-qt.core :as qt])
   (:include "jank_qt/paint.hpp"))
 
-(defn dispatch! [id width height]
-  (if-let [f (qt/state id :paint-handler)] (f id width height) []))
+(def default-background "#ffffff")
+
+(defn- fail [msg ctx] (throw (ex-info (str "paint: " msg) ctx)))
+
+(defn- finite? [x] (and (number? x) (not (NaN? x)) (not (infinite? x))))
+
+(defn- check-color! [c ctx]
+  (when-not (and (string? c) (cpp/jqt_paint.valid_color c))
+    (fail "invalid color" (assoc ctx :color c))))
+
+(defn- check-point! [p ctx]
+  (when-not (and (sequential? p) (= 2 (count p)) (every? finite? p))
+    (fail "expected [x y] with finite numbers" (assoc ctx :point p))))
+
+(defn- check-command! [index cmd]
+  (let [ctx {:index index :command cmd}]
+    (when-not (sequential? cmd) (fail "command must be a vector" ctx))
+    (case (first cmd)
+      :background (do (when-not (= 2 (count cmd)) (fail "expected [:background color]" ctx))
+                      (check-color! (second cmd) ctx))
+      :polyline (let [[_ c width points] cmd]
+                  (when-not (= 4 (count cmd)) (fail "expected [:polyline color width points]" ctx))
+                  (check-color! c ctx)
+                  (when-not (and (finite? width) (pos? width))
+                    (fail "width must be a positive finite number" ctx))
+                  (when-not (or (nil? points) (sequential? points))
+                    (fail "points must be a sequence of [x y]" ctx))
+                  (doseq [p points] (check-point! p ctx)))
+      (fail "unknown command" ctx))))
+
+(defn validate
+  "Throw ex-info ({:index :command}) for the first malformed command;
+   otherwise return cmds. nil is an empty list."
+  [cmds]
+  (when-not (or (nil? cmds) (sequential? cmds))
+    (fail "handler must return a vector of commands" {:result cmds}))
+  (doall (map-indexed check-command! cmds))
+  cmds)
+
+(defn- draw! [cmds]
+  (cpp/jqt_paint.fill (or (last (keep (fn [[op c]] (when (= :background op) c)) cmds))
+                          default-background))
+  (doseq [[op c width points] cmds :when (= :polyline op)]
+    (cpp/jqt_paint.polyline c (cpp/cast cpp/double width) (vec (mapcat identity points)))))
+
+;; Called by the native paintEvent while its QPainter is live. Validates the
+;; whole list before the first draw, so a bad command paints nothing.
+(defn- paint! [id width height]
+  (let [f (qt/state id :paint-handler)]
+    (when f (draw! (validate (f id width height))))
+    nil))
 
 (defn make
   "Create a paint widget. Handler (f id width height) returns a vector of

@@ -3,76 +3,94 @@
 #include <QPainter>
 #include <QPaintEvent>
 #include <cmath>
+#include <utility>
 
+// Public-API QWidget whose paintEvent calls jank. Only what jank cannot do
+// lives here: the vtable override, the painter's lifetime, and a few drawing
+// primitives. Command validation and interpretation are in paint.jank.
 namespace jqt_paint
 {
-  // Validate the entire display list before drawing. No painter escapes the
-  // event, and Qt never retains a jank object or a callback closure.
-  inline double number(QVariant const &v)
+  using jank::runtime::object_ref;
+
+  // Non-null only while a canvas paintEvent runs (GUI thread). No painter
+  // pointer is ever handed to jank; primitives reach it through here.
+  inline QPainter *current{};
+
+  inline QPainter &painter()
   {
-    if(v.typeId() != QMetaType::LongLong && v.typeId() != QMetaType::Double)
-      throw std::runtime_error("paint: expected number");
-    double n = v.toDouble();
-    if(!std::isfinite(n)) throw std::runtime_error("paint: non-finite coordinate");
+    if(!current) throw std::runtime_error{ "paint: drawing outside paintEvent" };
+    return *current;
+  }
+
+  inline bool valid_color(object_ref c)
+  {
+    return c.get_type() == jank::runtime::object_type::persistent_string
+      && QColor::isValidColorName(jqt::qstr(jank::runtime::to_string(c).c_str()));
+  }
+
+  inline QColor color(object_ref c)
+  {
+    if(!valid_color(c)) throw std::runtime_error{ "paint: invalid color" };
+    return QColor{ jqt::qstr(jank::runtime::to_string(c).c_str()) };
+  }
+
+  inline double coordinate(object_ref v)
+  {
+    if(!jank::runtime::is_number(v)) throw std::runtime_error{ "paint: expected number" };
+    auto const n{ v.to_real() };
+    if(!std::isfinite(n)) throw std::runtime_error{ "paint: non-finite number" };
     return n;
   }
-  struct stroke { QColor color; double width; QPolygonF points; };
-  inline QColor color(QVariant const &v)
+
+  inline void fill(object_ref c)
   {
-    if(v.typeId() != QMetaType::QString) throw std::runtime_error("paint: expected color string");
-    QColor c(v.toString());
-    if(!c.isValid()) throw std::runtime_error("paint: invalid color");
-    return c;
+    auto &p{ painter() };
+    p.fillRect(p.window(), color(c));
   }
+
+  // xy is a flat sequence [x0 y0 x1 y1 ...]. One point draws a dot.
+  inline void polyline(object_ref c, double width, object_ref xy)
+  {
+    auto &p{ painter() };
+    if(!std::isfinite(width) || width <= 0) throw std::runtime_error{ "paint: width must be positive" };
+    QPolygonF points;
+    for(auto it{ jank::runtime::seq(xy) }; it.is_some();)
+    {
+      auto const x{ coordinate(jank::runtime::first(it)) };
+      it = jank::runtime::next(it);
+      if(!it.is_some()) throw std::runtime_error{ "paint: odd coordinate count" };
+      points << QPointF{ x, coordinate(jank::runtime::first(it)) };
+      it = jank::runtime::next(it);
+    }
+    p.setPen(QPen{ color(c), width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin });
+    if(points.size() == 1) p.drawPoint(points.front());
+    else if(points.size() > 1) p.drawPolyline(points);
+  }
+
   class canvas : public QWidget
   {
   protected:
     void paintEvent(QPaintEvent *) override
     {
-      auto id = jqt::id_of(this);
+      QPainter p{ this };
+      p.setRenderHint(QPainter::Antialiasing);
+      p.fillRect(rect(), Qt::white); // what a failed paint shows
+      struct restore { QPainter *previous; ~restore() { current = previous; } } r{ std::exchange(current, &p) };
+      auto const id{ jqt::id_of(this) };
       jqt::guard([&] {
-        auto var = jank::runtime::__rt_ctx->find_var("jank-qt.paint", "dispatch!");
-        if(!var.is_some()) throw std::runtime_error("paint: dispatcher missing");
-        auto value = var->deref().call(jqt::make_box(id), jqt::make_box(width()), jqt::make_box(height()));
-        auto commands = jqt::typed_variant(value, QMetaType::fromType<QVariantList>()).toList();
-        QColor background(Qt::white);
-        std::vector<stroke> strokes;
-        for(auto const &v : commands)
-        {
-          auto cmd = v.toList();
-          if(cmd.size() == 2 && cmd[0].toString() == "background") background = color(cmd[1]);
-          else if(cmd.size() == 4 && cmd[0].toString() == "polyline")
-          {
-            stroke s{color(cmd[1]), number(cmd[2]), {}};
-            if(s.width <= 0) throw std::runtime_error("paint: width must be positive");
-            if(cmd[3].typeId() != QMetaType::QVariantList) throw std::runtime_error("paint: expected points");
-            for(auto const &p : cmd[3].toList())
-            {
-              auto xy = p.toList();
-              if(xy.size() != 2) throw std::runtime_error("paint: expected [x y]");
-              s.points << QPointF(number(xy[0]), number(xy[1]));
-            }
-            strokes.push_back(std::move(s));
-          }
-          else throw std::runtime_error("paint: unknown or malformed command");
-        }
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.fillRect(rect(), background);
-        for(auto const &s : strokes)
-        {
-          painter.setPen(QPen(s.color, s.width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-          if(s.points.size() == 1) painter.drawPoint(s.points.front());
-          else painter.drawPolyline(s.points);
-        }
+        auto const v{ jank::runtime::__rt_ctx->find_var("jank-qt.paint", "paint!") };
+        if(!v.is_some()) throw std::runtime_error{ "paint: jank-qt.paint/paint! missing" };
+        v->deref().call(jqt::make_box(id), jqt::make_box(width()), jqt::make_box(height()));
       }, "paint", id);
     }
   };
+
   inline bool registered = jqt::register_class("JankPaintWidget", [] { return new canvas; });
+
   inline void update(long long id)
   {
-    auto *w = dynamic_cast<canvas *>(jqt::object(id));
-    if(!w) throw std::runtime_error("paint: not a JankPaintWidget");
+    auto *w{ dynamic_cast<canvas *>(jqt::object(id)) };
+    if(!w) throw std::runtime_error{ "paint: not a JankPaintWidget" };
     w->update();
   }
 }

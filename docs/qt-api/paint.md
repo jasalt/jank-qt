@@ -15,16 +15,20 @@ The handler returns a vector of commands. `:background` sets the background
 (default white; last background command wins). `:polyline` draws a rounded,
 antialiased stroke using a Qt color string, positive finite width and a
 sequence of `[x y]` numeric pairs. A single point draws a dot; an empty line
-is harmless. All commands are validated before any painting starts.
+is harmless. All commands are validated before any painting starts; an
+invalid one throws `ex-info` whose data has `:index` and `:command`.
+`paint/validate` runs the same check outside a paint event.
 
-The native paintEvent owns QPainter for the duration of drawing; no native
-painter pointer or jank object is retained across events. The callback lives
+Validation and interpretation are jank (`jank-qt.paint`). The native
+paintEvent only owns the QPainter for the duration of drawing and exposes
+it to drawing primitives that throw outside a paint; no native painter
+pointer or jank object is retained across events. The callback lives
 in object state (`:paint-handler`, reserved) and is cleared on destruction.
 Pass a var to support live redefinition. After changing drawing data or
 redefining a handler, call `update!`; Qt schedules and coalesces repaints.
 Resize/exposure also paints normally. Do not mutate UI or block in handlers.
 Errors use the existing Qt callback policy; no exception crosses Qt's event
-boundary. A failed paint need not clear the old image.
+boundary. A failed paint shows the widget white.
 
 `pyside-style-demo` uses this widget with existing mouse event hooks: blue
 saved strokes, orange in-progress strokes, undo, and Escape cancellation.
