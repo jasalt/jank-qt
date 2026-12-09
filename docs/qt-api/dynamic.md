@@ -134,14 +134,15 @@ properties, signals, slots and methods work on subclass instances. That covers
 | Type | Qt type | jank value |
 |------|---------|------------|
 | `:int` `:double` `:bool` `:string` | int, double, bool, QString | number, boolean, string |
-| `:variant` | QVariant | nil, boolean, number, string, keyword (as string), vector, map |
+| `:variant` | QVariant | nil, boolean, number, string, keyword (as string), vector, map; any other jank value as itself |
 | `:list` | QVariantList | vector/list/set in, vector out |
 | `:map` | QVariantMap | map in; out with **string keys** (`{:a 1}` reads back as `{"a" 1}`) |
 | `:object` | QObject* | object handle or nil |
 
 Conversion is recursive. Keywords become strings because Qt has no keyword
-type; atoms, functions and other jank values are rejected rather than
-stringified. `:object` properties default to nil, never own their target, and
+type. Atoms, functions and other jank values Qt can't represent are stored as
+the jank value itself: Qt can't read them, but jank gets the identical value
+back, and it stays alive while Qt holds it. `:object` properties default to nil, never own their target, and
 reset to nil (with NOTIFY) when the target is destroyed. Passing a handle to a
 destroyed object throws.
 
@@ -159,7 +160,7 @@ writable through `qt/set!`.
   GUI-thread gateway.
 - The root is always QObject (no widget bases); runtime classes can extend
   runtime classes. No QML registration, no enums. Arbitrary jank values (atoms,
-  functions) cannot cross into Qt.
+  functions) are opaque to Qt: only jank code can use them.
 - Runtime classes are not registered with `QMetaType`, so they cannot be used
   as argument types or in queued connections across threads by pointer.
 

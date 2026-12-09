@@ -23,7 +23,9 @@ Handlers receive the model handle. Indexes are **snapshots** `{:row :column
 Standard roles are keywords (`:display`, `:edit`, `:tool-tip`, etc.). Custom
 roles are integers >=256, declared as `:roles {256 "priority"}`. Data uses
 kernel QVariant conversion. Arbitrary Qt decoration/font/brush types aren't
-supported by that converter yet.
+supported by that converter yet. Other jank values (records, functions,
+atoms) pass through a custom role unchanged, for jank code reading the
+model; Qt's views can't display them.
 
 Optional `:set-data` takes `[id index role value]` and returns truthy on
 success; the wrapper then emits `dataChanged` for all roles. Optional `:flags`

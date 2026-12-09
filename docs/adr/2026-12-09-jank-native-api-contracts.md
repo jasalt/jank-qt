@@ -45,7 +45,7 @@ or `resource/bytes` (vector of integers).
 | QObject references | checked integer ids | weak; invalid after destruction |
 | Borrowed pointers | typed pointer inside `native/with`, paint or an override | the dynamic extent of the call only |
 | Native resources (`QImage`, `QByteArray`) | opaque handle owning a heap copy (`jank-qt.resource`) | until GC finalization or `release!`; use after release throws |
-| Arbitrary jank values in `QVariant` | decided by experiment E2 | – |
+| Arbitrary jank values in `QVariant` | the value itself, opaque to Qt (`jqt::rooted_value`) | while any QVariant copy holds it (uncollectable GC cell) |
 
 ### Errors
 

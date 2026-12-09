@@ -69,7 +69,7 @@ Today the same Qt type comes back in different shapes:
 | QObject references | Checked integer ids | Weak; invalid after destruction (`QPointer`) |
 | Borrowed native pointers | Typed pointer inside `native/with`, paint, overrides | Only for the dynamic extent of the call; must not escape |
 | Native resources (`QImage`, `QByteArray`) | Owned opaque handle | Freed by a GC finalizer or `release!` (E1). GUI-thread types (`QPixmap`, `QIcon`) excluded: finalizers run on any thread |
-| Arbitrary jank values in `QVariant` | **Open:** GC-rooted wrapper | See experiment E2 |
+| Arbitrary jank values in `QVariant` | GC-rooted wrapper, opaque to Qt | Alive while Qt holds a copy (E2) |
 
 Rules:
 - Never convert `QByteArray` to a string implicitly; arbitrary bytes don't
@@ -311,7 +311,7 @@ Built on phases 0–4. Order:
 | Id | Question | Blocks |
 |----|----------|--------|
 | E1 | Can an opaque box own a native resource (`QImage *`) and free it when GC'd? **Yes:** `GC_register_finalizer_no_order` on the box frees it (999 of 1000 dropped images freed after forced collections; the reachable one survived). Implemented as [`jank-qt.resource`](qt-api/resource.md), with `release!` for early freeing. | 0.2, phase 1 resources |
-| E2 | Can a jank value stored in a `QVariant` stay GC-rooted while only Qt holds it (models, `setProperty`)? Run in a throwaway process with forced collections. | parity item 3, phase 1 |
+| E2 | Can a jank value stored in a `QVariant` stay GC-rooted while only Qt holds it (models, `setProperty`)? **Yes, with a root:** a plain `object_ref` in a QVariant was collected (200 of 200 freed under forced collections), because Boehm doesn't scan Qt's heap. Storing it in a `GC_malloc_uncollectable` cell shared by QVariant copies kept all 200, and freed them once Qt dropped the variants. Implemented as `jqt::rooted_value`. | parity item 3, phase 1 |
 | E3 | Does repeated `defnative`/`defwidget` evaluation through nREPL `require :reload` work? | 0.5, phase 3 |
 | E4 | Can a moc-backed class derive from `QWidget` and override virtuals in the same macro expansion, in JIT and AOT? | 3b `:moc` |
 
@@ -371,7 +371,7 @@ Implicit conversion is for ergonomics, not for inner loops.
 | Phase | Item | Status |
 |-------|------|--------|
 | 0 | Contracts ADR | done ([ADR](adr/2026-12-09-jank-native-api-contracts.md)); error `:phase` done |
-| 1 | Conversions and native resources | done: values, [resources](qt-api/resource.md) (E1); E2 (jank values in `QVariant`) open |
+| 1 | Conversions and native resources | done: values, [resources](qt-api/resource.md) (E1), jank values in `QVariant` (E2) |
 | 2 | Typed interop | done; B1–B6 baselines recorded (B7 waits for phase 5) |
 | 3a | Curated overrides | done: [`defwidget`](qt-api/widget.md), paint and model migrated |
 | 3b | Unified class DSL | planned; E4 open |

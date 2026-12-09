@@ -49,7 +49,8 @@ survive text conversion. Use `utf8` or `bytes`.
 
 ## Limits
 
-- No `QVariant` support: `qt/get` and `qt/set!` don't accept handles yet. This
-  needs experiment E2 (jank values held only by Qt).
+- Through `QVariant` (`qt/set!` on a `QVariant` property, model data), a
+  handle travels as an opaque jank value: jank gets it back, but Qt sees no
+  `QImage`. Use typed interop when Qt itself must read the image.
 - No painting onto an image from jank yet. Draw in C++ through typed interop
   (`QPainter p(&image)` in a `cpp/raw` function).
