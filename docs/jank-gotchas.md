@@ -3,6 +3,8 @@
 Behaviour of the jank version used by this project that differs from Clojure
 and has caused real bugs here. Each entry has a reproduction; re-check it when
 upgrading jank (`/nix/store/hm5i5irvlvxb81n32wfzn53k9n6hhgfh-jank-git`).
+Minimal Qt-free reproductions and upstream status are in
+[jank-issues.md](jank-issues.md).
 
 ## `catch :default` does not bind the exception
 
@@ -59,14 +61,15 @@ EOF
 "$JANK" run /tmp/gotcha.jank   # prints: nil, then boom
 ```
 
-## `format` returns the format string unchanged
+## `format` uses `std::format` syntax, not printf
 
 ```clojure
+(format "{}-{}" 1 "x") ;; => "1-x"
 (format "%d-%s" 1 "x") ;; => "%d-%s"   (no error)
 ```
 
-Output looks plausible, so this is easy to miss. Use `str` (and explicit
-padding helpers if needed).
+A printf string comes back unchanged, which looks plausible and is easy to
+miss. Use `{}` placeholders, or `str`.
 
 ## Unported functions throw `TODO: port …`
 
@@ -122,6 +125,18 @@ Captured locals become members of a generated C++ struct, and Qt `#define`s
 `signals`, `slots` and `emit` (also `Q_SIGNALS`, `Q_SLOTS`, `Q_EMIT`). Locals
 that are not captured are unaffected. Rename them (`signal-specs`, …).
 Function parameters captured by inner `fn`s count as captured locals.
+
+## A variadic `fn` as the value of a `let` doesn't compile
+
+```clojure
+((let [k 1] (fn [& _] k)))
+;; error: no viable overloaded '=' ... jit_variadic_closure ... jit_closure
+```
+
+This bites view functions that build handlers inline, such as
+`{:on {:clicked (let [k @n] (fn [& _] …))}}`. Give the closure a fixed arity
+(`(fn [_checked] …)`). [jank-issues.md](jank-issues.md#1-a-variadic-fn-returned-from-let-fails-c-compilation)
+has more variants.
 
 ## A macro cannot declare native code and use it in the same expansion
 
