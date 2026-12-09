@@ -11,7 +11,11 @@ inline QRectF grow(QRectF const &r) { return r.adjusted(-0.5, -0.5, 0.5, 0.5); }
 inline QColor same(QColor const &c) { return c; }
 inline QStringList twice(QStringList const &l) { return l + l; }
 inline QPoint flip(QPoint p) { return { p.y(), p.x() }; }
-inline QSizeF half(QSizeF s) { return s / 2; } }")
+inline QSizeF half(QSizeF s) { return s / 2; }
+inline Qt::Alignment align(Qt::Alignment a) { return a; }
+inline Qt::Alignment raw_align(int n) { return Qt::Alignment::fromInt(n); }
+inline Qt::SortOrder sort(Qt::SortOrder o) { return o; }
+inline Qt::SortOrder raw_sort(int n) { return static_cast<Qt::SortOrder>(n); } }")
 
 (defn- convert-error [f]
   (try (f) nil
@@ -50,7 +54,20 @@ inline QSizeF half(QSizeF s) { return s / 2; } }")
   (assert (convert-error #(cpp/jqt_convert_test.flip [1 2])))
   (assert (convert-error #(cpp/jqt_convert_test.grow {:x 1 :y 2 :width ##NaN :height 4})))
   (assert (convert-error #(cpp/jqt_convert_test.twice ["a" 1])))
-  (assert (convert-error #(cpp/jqt_convert_test.greet (keyword "x")))))
+  (assert (convert-error #(cpp/jqt_convert_test.greet (keyword "x"))))
+  ;; Enums and flags: kebab-case keywords; integers pass through.
+  (assert (= :descending-order (cpp/jqt_convert_test.sort :descending-order)))
+  (assert (= :ascending-order (cpp/jqt_convert_test.sort (identity 0))))
+  (assert (= 7 (cpp/jqt_convert_test.raw_sort 7)))              ; no key: integer
+  (assert (= #{} (cpp/jqt_convert_test.align #{})))
+  (assert (= #{} (cpp/jqt_convert_test.align [])))
+  (assert (= #{:align-left :align-bottom} (cpp/jqt_convert_test.align '(:align-left :align-bottom))))
+  (assert (= #{:align-h-center :align-v-center} (cpp/jqt_convert_test.align :align-center)))
+  (assert (= #{:align-left 0x10000} (cpp/jqt_convert_test.raw_align 0x10001))) ; unknown bits kept
+  (assert (convert-error #(cpp/jqt_convert_test.sort (keyword "align-left"))))
+  (assert (convert-error #(cpp/jqt_convert_test.sort (identity 1.0))))
+  (assert (convert-error #(cpp/jqt_convert_test.align {:align-left true})))
+  (assert (convert-error #(cpp/jqt_convert_test.align [:align-left "x"]))))
 
 (defn- run-tests [passed]
   (interop-tests)

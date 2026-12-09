@@ -6,6 +6,13 @@
 
 (n/defnative QHeaderView)
 (n/defnative QFormLayout)
+(n/defenum QComboBox InsertPolicy)
+(n/defenum QComboBox InsertPolicy)   ; repeated declarations are harmless
+(n/defenum Qt Orientation)           ; predeclared in convert.hpp
+(n/defnative QToolBar)
+(cpp/raw "namespace jqt_native_test { inline long long toolbar() { return jqt::id_of(new QToolBar); }
+inline long long form() { return jqt::id_of(new QFormLayout); } }")
+(n/defsignal QToolBar orientationChanged)
 (n/defsignal QComboBox currentIndexChanged)
 (n/defsignal QComboBox activated [int])
 (n/defsignal QTimer timeout)
@@ -22,9 +29,43 @@
 (defn- checked [f]
   (try (f)
        (catch cpp/jank.runtime.object_ref e
-         (swap! failures inc) (println "native test failed:" (or (ex-message e) (pr-str e))) (qt/stop!))
+         (swap! failures inc) (println "native test failed:" (or (ex-message e) (pr-str e)) (pr-str (ex-data e))) (qt/stop!))
        (catch cpp/std.exception e
          (swap! failures inc) (println "native test failed:" (cpp/.what e)) (qt/stop!))))
+
+(defn- enum-tests [combo]
+  (let [s (qt/make :QSlider {})]
+    ;; Enums: keyword in, keyword out; integers still accepted.
+    (n/with [x QSlider s]
+      (cpp/.setOrientation x :vertical)
+      (assert (= :vertical (cpp/.orientation x)))
+      (cpp/.setOrientation x (identity 1))
+      (assert (= :horizontal (cpp/.orientation x)))
+      nil)
+    ;; Enum signal arguments arrive as keywords.
+    (let [bar (cpp/jqt_native_test.toolbar) seen (atom nil)]
+      (n/connect! bar :QToolBar/orientation-changed #(reset! seen %))
+      (n/with [b QToolBar bar] (cpp/.setOrientation b :vertical))
+      (assert (= :vertical @seen))
+      (qt/destroy! bar))
+    (n/with [c QComboBox combo]
+      ;; defenum for a class-scoped enum.
+      (cpp/.setInsertPolicy c :insert-at-top)
+      (assert (= :insert-at-top (cpp/.insertPolicy c)))
+      (assert (thrown? #(cpp/.setInsertPolicy c :nope)))
+      (assert (thrown? #(cpp/.setInsertPolicy c (identity "insert-at-top")))))
+    ;; Flags: keyword, collection or integer in; set of keys out.
+    (let [form (cpp/jqt_native_test.form)]
+     (n/with [l QFormLayout form]
+      (cpp/.setLabelAlignment l [:align-right :align-v-center])
+      (assert (= #{:align-right :align-v-center} (cpp/.labelAlignment l)))
+      (cpp/.setLabelAlignment l :align-center)
+      (assert (= #{:align-h-center :align-v-center} (cpp/.labelAlignment l)))
+      (cpp/.setLabelAlignment l (identity 0x22))   ; integer masks still work
+      (assert (= #{:align-right :align-top} (cpp/.labelAlignment l)))
+      (assert (thrown? #(cpp/.setLabelAlignment l #{:align-left :nope}))))
+     (qt/destroy! form))
+    (qt/destroy! s)))
 
 (defn- typed-signal-tests [combo]
   (let [seen (atom [])
@@ -103,7 +144,7 @@
     (assert (= 3 (qt/get combo :count)))
     (qt/set! combo :current-index 1)
     (assert (= "beta" (n/with [c QComboBox combo] (cpp/.currentText c))))
-    ;; Enums: pass scoped values, read back as ints.
+    ;; Enums without defenum: pass scoped values, read back as ints.
     (n/with [c QComboBox combo]
       (cpp/.setSizeAdjustPolicy c cpp/QComboBox.AdjustToContents))
     (assert (= (n/with [_ QObject combo] (cpp/cast cpp/int cpp/QComboBox.AdjustToContents))
@@ -119,6 +160,7 @@
     (let [not-an-id (str "combo")]
       (assert (thrown? #(n/with [c QComboBox not-an-id] (cpp/.count c)))))
     (typed-signal-tests combo)
+    (enum-tests combo)
     ;; From a worker thread the body runs on the GUI thread; the GUI thread
     ;; must not block on the worker, so the result comes back via later!.
     (future

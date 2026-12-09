@@ -55,8 +55,9 @@ the same shapes as `qt/get`:
 | `QColor` | `"#rrggbb"`/`"#aarrggbb"`; arguments also take names and keywords (`:dark-blue`) |
 | `QUrl` | string |
 | int, double, bool | pass and return directly |
-| enum argument | `cpp/QComboBox.AdjustToContents` (scoped name) |
-| enum result | `(cpp/cast cpp/int e)` |
+| registered enum (see below) | kebab-case keyword: `Qt::AlignLeft` ↔ `:align-left` |
+| registered flags (`Qt::Alignment`) | set of keywords; arguments also take a keyword, any collection or an integer mask |
+| other enums | `cpp/QComboBox.AdjustToContents` in; `(cpp/cast cpp/int e)` out |
 | `QObject *` result | `(cpp/jqt.id_of p)` turns it into a handle |
 
 Arguments convert implicitly; so do results returned from the body.
@@ -69,6 +70,35 @@ A value that doesn't fit throws `jqt::convert_error` (a `std::exception`):
 (try (n/with [w QWidget id] (cpp/.resize w (cpp/cast cpp/QSize {:width 1.5 :height 2})))
      (catch cpp/jqt.convert_error e (cpp/.what e)))
 ```
+
+### Enums and flags
+
+Enums convert to keywords once declared. jank's own conversion turns every
+enum into an integer, so keywords need an explicit specialization per enum:
+
+```clojure
+(n/defenum QComboBox InsertPolicy)            ; top level, before first use
+(n/with [c QComboBox combo]
+  (cpp/.setInsertPolicy c :insert-at-top)
+  (cpp/.insertPolicy c))                       ; => :insert-at-top
+```
+
+- Common `Qt::` enums are already declared: `Orientation`, `CheckState`,
+  `SortOrder`, `ScrollBarPolicy`, `FocusPolicy`, `CursorShape`, `TextFormat`,
+  `ContextMenuPolicy`, `ItemDataRole`, `Key`, `WindowModality`,
+  `ToolButtonStyle`, `CaseSensitivity`. Redeclaring any enum is harmless.
+- Flags types registered with `Q_FLAG` (`Qt::Alignment`,
+  `Qt::KeyboardModifiers`, …) convert without a declaration. Results are sets
+  of single-bit keys, as with `qt/get`: `:align-center` reads back as
+  `#{:align-h-center :align-v-center}`. Bits without a key stay in the set as
+  one integer.
+- Integers still pass through (`(identity 2)`; a bare literal is a native
+  `int`, which doesn't convert to an enum). An enum value with no key reads
+  back as an integer.
+- Unknown keys throw `jqt::convert_error` listing the valid keys.
+- Declare an enum before any `defsignal` or `with` that uses it; a
+  declaration after the first use is a C++ error. Only enums registered with
+  `Q_ENUM`/`Q_ENUM_NS` can be declared (checked at compile time).
 
 **String literals bypass the conversion.** jank passes a literal to C++ as
 `const char *`, so Qt's own constructors handle it: a function taking

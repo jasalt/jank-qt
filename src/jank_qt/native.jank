@@ -48,13 +48,28 @@
                        (partition 3 bindings))]
          ~@body))))
 
+(defn- cpp-ident [s] (str/replace s #"[^A-Za-z0-9_]" "_"))
+
+(defmacro defenum
+  "Convert a registered Qt enum (Q_ENUM) as kebab-case keywords in typed
+   calls, signal arguments and results:
+   (defenum QComboBox InsertPolicy) makes QComboBox::InsertAtTop :insert-at-top.
+   Integers still pass through. Flags types (Q_FLAG, e.g. Qt::Alignment)
+   need no declaration; common Qt:: enums are predeclared (convert.hpp).
+   header defaults to the class name. Use as a top-level form before the
+   first typed use of the enum. Repeating a declaration is harmless."
+  ([scope enum] `(defenum ~scope ~enum ~(name scope)))
+  ([scope enum header]
+   (let [t (str (name scope) "::" (name enum))
+         guard (str "JQT_ENUM_" (cpp-ident t))]
+     `(cpp/raw ~(str "#include \"jank_qt/native.hpp\"\n#include <" header ">\n"
+                     "#ifndef " guard "\n#define " guard "\nJQT_ENUM(" t ")\n#endif")))))
+
 ;; Typed signal connections (typed.hpp). Qt holds only (id, key) integers;
 ;; handlers live here, keyed by connection.
 (defonce ^:private typed-handlers (atom {}))   ; key -> {:id :signal :name :f}
 (defonce ^:private typed-keys (atom {}))       ; [id signal name] -> key
 (defonce ^:private last-key (atom 0))
-
-(defn- cpp-ident [s] (str/replace s #"[^A-Za-z0-9_]" "_"))
 
 (defmacro defsignal
   "Declare a compile-time-checked connection for C++ signal T::signal, e.g.

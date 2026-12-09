@@ -28,7 +28,7 @@ Public values use maps for structured Qt values, everywhere:
 | `QString`, `QUrl` | string |
 | `QStringList` | vector of strings |
 | QObject pointer | integer id |
-| enum / flags (reflective API) | keyword / set of keywords |
+| enum / flags | keyword / set of keywords (typed interop: declared enums, `Q_FLAG` flags) |
 
 Paint display lists keep flat `[x y]` point vectors on purpose: they are dense
 hot-path data, not Qt values. That is the only exception.

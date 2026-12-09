@@ -191,6 +191,10 @@ application code, beyond `native/with`.
   QObject pointers convert back to weak ids.
 - **Enums and flags:** keyword and keyword-set conversion for enum and
   `QFlags<T>` parameters (phase 1 traits).
+  - **Done:** `QFlags` of registered flags convert generically; enums need a
+    full specialization each (a partial one is ambiguous with jank's integer
+    conversion of all enums), so `native/defenum` declares one and common
+    `Qt::` enums are predeclared.
 - **Batching:** `(qt/batch! [[:set! id {...}] [:make ...] ...])` applies many
   operations in one GUI-thread call, instead of one blocking round trip per
   property.
@@ -337,7 +341,7 @@ Implicit conversion is for ergonomics, not for inner loops.
 |-------|------|--------|
 | 0 | Contracts ADR | done ([ADR](adr/2026-12-09-jank-native-api-contracts.md)); error `:phase` done |
 | 1 | Conversions and native resources | value conversions done; E1 and E2 (native resources) open |
-| 2 | Typed interop | `batch!` and `defsignal`/`connect!` done; enums, methods and B2 open |
+| 2 | Typed interop | `batch!`, `defsignal`/`connect!` and enums/flags done; methods and B2 open |
 | 3a | Curated overrides | done: [`defwidget`](qt-api/widget.md), paint and model migrated |
 | 3b | Unified class DSL | planned; E4 open |
 | 4 | Tasks | proposal in [threads](qt-api/threads.md) |

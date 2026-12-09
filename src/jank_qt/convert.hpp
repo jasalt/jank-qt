@@ -10,6 +10,7 @@
  * for the types below; include this header (via kernel.hpp) before any code
  * that converts them, so every translation unit sees the same definitions. */
 #include <QColor>
+#include <QMetaEnum>
 #include <QModelIndex>
 #include <QPoint>
 #include <QPointF>
@@ -20,6 +21,7 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <cctype>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -182,6 +184,93 @@ namespace jqt
 
     inline object_ref url(QUrl const &u) { return string(u.toString()); }
     inline QUrl to_qurl(object_ref v) { return QUrl{ to_qstring(v) }; }
+
+    // Qt enum keys as kebab-case keywords, the reflective API's naming:
+    // AlignHCenter <-> :align-h-center.
+    inline std::string kebab(char const *key)
+    {
+      std::string out;
+      for(auto const *c{ key }; *c; ++c)
+      {
+        if(std::isupper(static_cast<unsigned char>(*c)))
+        {
+          if(!out.empty()) out += '-';
+          out += static_cast<char>(std::tolower(static_cast<unsigned char>(*c)));
+        }
+        else out += *c;
+      }
+      return out;
+    }
+    inline std::string pascal(std::string const &name)
+    {
+      std::string out;
+      bool upper{ true };
+      for(auto const c : name)
+      {
+        if(c == '-') upper = true;
+        else
+        {
+          out += upper ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c;
+          upper = false;
+        }
+      }
+      return out;
+    }
+
+    inline std::string valid_keys(QMetaEnum const &e)
+    {
+      std::string out;
+      for(int i{}; i < e.keyCount(); ++i) out += (i ? " :" : ":") + kebab(e.key(i));
+      return out;
+    }
+
+    // One enum value: a keyword (or an integer, the explicit escape).
+    inline int enum_value(QMetaEnum const &e, object_ref v)
+    {
+      if(is_int(v)) return static_cast<int>(jank::runtime::to_int(v));
+      if(v.get_type() != object_type::keyword) fail("an enum keyword or integer", v);
+      auto const s{ jank::runtime::to_string(v) };
+      bool ok{};
+      auto const n{ e.keyToValue(pascal(s.c_str() + 1).c_str(), &ok) };
+      if(!ok)
+        throw convert_error{ std::string{ "jank-qt: unknown " } + e.scope() + "::" + e.enumName() + " key "
+                             + s.c_str() + "; expected one of " + valid_keys(e) };
+      return n;
+    }
+    inline object_ref enum_key(QMetaEnum const &e, int n)
+    {
+      if(auto const *key{ e.valueToKey(n) }) return kw(kebab(key).c_str());
+      return make_box(n); // a value with no key stays an integer
+    }
+
+    // Flags: a keyword, a collection of keywords, or an integer mask. Read
+    // back as a set of single-bit keys (aliases resolved to the first key),
+    // plus the integer of any bits without a key.
+    inline int flags_value(QMetaEnum const &e, object_ref v)
+    {
+      if(is_int(v) || v.get_type() == object_type::keyword) return enum_value(e, v);
+      if(!jank::runtime::is_seqable(v) || v.get_type() == object_type::persistent_string
+         || jank::runtime::is_map(v))
+        fail("a flag keyword, collection of keywords or integer", v);
+      int out{};
+      for(auto it{ jank::runtime::seq(v) }; it.is_some(); it = jank::runtime::next(it))
+        out |= enum_value(e, jank::runtime::first(it));
+      return out;
+    }
+    inline object_ref flags_keys(QMetaEnum const &e, int n)
+    {
+      object_ref out{ jank::runtime::obj::persistent_hash_set::empty() };
+      int covered{};
+      for(int i{}; i < e.keyCount(); ++i)
+      {
+        auto const k{ e.value(i) };
+        if(k == 0 || (k & (k - 1)) != 0 || (covered & k) || (n & k) != k) continue;
+        covered |= k;
+        out = jank::runtime::conj(out, kw(kebab(e.key(i)).c_str()));
+      }
+      if(auto const rest{ n & ~covered }) out = jank::runtime::conj(out, make_box(rest));
+      return out;
+    }
   }
 }
 
@@ -205,4 +294,69 @@ namespace jank::runtime
   JQT_CONVERT(QColor, jqt::conv::color, jqt::conv::to_qcolor)
   JQT_CONVERT(QUrl, jqt::conv::url, jqt::conv::to_qurl)
 #undef JQT_CONVERT
+
+  // Flags of a Q_FLAG/Q_FLAG_NS registered enum. Unregistered flags have no
+  // conversion; pass (cpp/cast ...) values through `native/with` instead.
+  template <typename E>
+  requires(static_cast<bool>(QtPrivate::IsQEnumHelper<QFlags<E>>::Value))
+  struct convert<QFlags<E>>
+  {
+    static object_ref into_object(QFlags<E> const v)
+    {
+      return jqt::conv::flags_keys(QMetaEnum::fromType<QFlags<E>>(), v.toInt());
+    }
+    static QFlags<E> from_object(object_ref const o)
+    {
+      return QFlags<E>::fromInt(jqt::conv::flags_value(QMetaEnum::fromType<QFlags<E>>(), o));
+    }
+  };
 }
+
+/* Keyword conversion for one Q_ENUM/Q_ENUM_NS enum. Must be a full
+ * specialization: a generic one is ambiguous with jank's own (integer)
+ * conversion for every enum. Declare before the first use of the enum in
+ * interop code, including defsignal: a later specialization is an error.
+ * jank-qt.native/defenum wraps it with an include guard. */
+#define JQT_ENUM(T)                                                                     \
+  template <>                                                                           \
+  struct jank::runtime::convert<T>                                                      \
+  {                                                                                     \
+    static_assert(static_cast<bool>(QtPrivate::IsQEnumHelper<T>::Value), #T " is not a registered Qt enum"); \
+    static object_ref into_object(T const v)                                            \
+    {                                                                                   \
+      return jqt::conv::enum_key(QMetaEnum::fromType<T>(), static_cast<int>(v));        \
+    }                                                                                   \
+    static T from_object(object_ref const o)                                            \
+    {                                                                                   \
+      return static_cast<T>(jqt::conv::enum_value(QMetaEnum::fromType<T>(), o));         \
+    }                                                                                   \
+  };
+
+// Common enums from the Qt namespace (QtCore only). Each defines the guard
+// jank-qt.native/defenum checks, so redeclaring one is harmless.
+#define JQT_ENUM_Qt__Orientation
+JQT_ENUM(Qt::Orientation)
+#define JQT_ENUM_Qt__CheckState
+JQT_ENUM(Qt::CheckState)
+#define JQT_ENUM_Qt__SortOrder
+JQT_ENUM(Qt::SortOrder)
+#define JQT_ENUM_Qt__ScrollBarPolicy
+JQT_ENUM(Qt::ScrollBarPolicy)
+#define JQT_ENUM_Qt__FocusPolicy
+JQT_ENUM(Qt::FocusPolicy)
+#define JQT_ENUM_Qt__CursorShape
+JQT_ENUM(Qt::CursorShape)
+#define JQT_ENUM_Qt__TextFormat
+JQT_ENUM(Qt::TextFormat)
+#define JQT_ENUM_Qt__ContextMenuPolicy
+JQT_ENUM(Qt::ContextMenuPolicy)
+#define JQT_ENUM_Qt__ItemDataRole
+JQT_ENUM(Qt::ItemDataRole)
+#define JQT_ENUM_Qt__Key
+JQT_ENUM(Qt::Key)
+#define JQT_ENUM_Qt__WindowModality
+JQT_ENUM(Qt::WindowModality)
+#define JQT_ENUM_Qt__ToolButtonStyle
+JQT_ENUM(Qt::ToolButtonStyle)
+#define JQT_ENUM_Qt__CaseSensitivity
+JQT_ENUM(Qt::CaseSensitivity)
