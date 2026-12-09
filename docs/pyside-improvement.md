@@ -312,7 +312,7 @@ Built on phases 0–4. Order:
 |----|----------|--------|
 | E1 | Can an opaque box own a native resource (`QImage *`) and free it when GC'd? **Yes:** `GC_register_finalizer_no_order` on the box frees it (999 of 1000 dropped images freed after forced collections; the reachable one survived). Implemented as [`jank-qt.resource`](qt-api/resource.md), with `release!` for early freeing. | 0.2, phase 1 resources |
 | E2 | Can a jank value stored in a `QVariant` stay GC-rooted while only Qt holds it (models, `setProperty`)? **Yes, with a root:** a plain `object_ref` in a QVariant was collected (200 of 200 freed under forced collections), because Boehm doesn't scan Qt's heap. Storing it in a `GC_malloc_uncollectable` cell shared by QVariant copies kept all 200, and freed them once Qt dropped the variants. Implemented as `jqt::rooted_value`. | parity item 3, phase 1 |
-| E3 | Does repeated `defnative`/`defwidget` evaluation through nREPL `require :reload` work? | 0.5, phase 3 |
+| E3 | Does repeated `defnative`/`defwidget` evaluation through nREPL `require :reload` work? **Now yes:** `defenum`, `defsignal` and `defctor` already reloaded. `defnative` and `defwidget` failed with C++ redefinition errors; they now use include guards. Reloading `defwidget` with the same shape replaces handlers; a changed base or override set throws a clear ex-info, because C++ classes can't change in a running process. | 0.5, phase 3 |
 | E4 | Can a moc-backed class derive from `QWidget` and override virtuals in the same macro expansion, in JIT and AOT? | 3b `:moc` |
 
 ## Benchmarks

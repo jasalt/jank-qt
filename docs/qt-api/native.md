@@ -27,7 +27,9 @@ Several bindings are allowed: `(n/with [l QLabel a, w QWidget b] ...)`.
 ## Classes
 
 QObject and every class `qt/make` knows (`QWidget`, `QComboBox`, `QLabel`, …)
-are predefined. For any other public Qt class, declare it once at top level:
+are predefined; declaring them is a no-op. For any other public Qt class,
+declare it at top level. Repeating a declaration (`require :reload`) is
+harmless, as for `defenum`, `defsignal` and `defctor`:
 
 ```clojure
 (n/defnative QHeaderView)               ; #include <QHeaderView>

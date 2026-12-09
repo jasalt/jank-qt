@@ -59,7 +59,10 @@ The fallback is used, and jank is not called, when:
 - Handlers are looked up on every call, so pass vars to make redefinition
   live. `(w/set-handlers! 'Pad {...})` swaps handlers for declared overrides.
 - The set of overridden functions is fixed when the class compiles. Class
-  names are global C++ names: to change the override set, use a new name.
+  names are global C++ names. Re-evaluating a `defwidget` (REPL,
+  `require :reload`) with the same base and override keys only replaces the
+  handlers. A different base or key set throws an ex-info naming the compiled
+  shape: use a new name or restart.
 - `defwidget` compiles C++, so it must be a top-level form ahead of the first
   `qt/make`.
 - A generated class has no `Q_OBJECT`, so it can't add signals, slots or
