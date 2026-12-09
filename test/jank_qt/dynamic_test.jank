@@ -1,0 +1,50 @@
+(ns jank-qt.dynamic-test
+  (:require [jank-qt.core :as qt]
+            [jank-qt.dynamic :as d]
+            [jank-qt.dynamic-demo :as demo]))
+
+(defonce received (atom nil))
+(defn receive! [self & args] (reset! received [self (vec args)]))
+(defn rejects? [f] (try (f) false (catch :default _ true)))
+
+(defn -main [& _]
+  (let [passed (atom false)]
+    (qt/run!
+      (fn []
+        (let [w (demo/ui) c @demo/counter]
+          (d/define! "RuntimeCounter" demo/spec)
+          (assert (rejects? #(d/define! "RuntimeCounter" {})))
+          (assert (rejects? #(d/define! "Bad" {:properties []})))
+          (assert (rejects? #(d/define! "Bad" {:signals [{:name "x" :params [:unknown]}]})))
+          (assert (= "RuntimeCounter" (:class (qt/info c))))
+          (assert (contains? (:signals (qt/describe c)) :changed))
+          (demo/advance!)
+          (assert (= "Runtime signal: 1" (qt/get @demo/label :text)))
+          (let [old @#'demo/advance-counter!]
+            (try
+              (alter-var-root #'demo/advance-counter!
+                (fn [_] (fn [self] (d/emit! self "changed(int)" 99))))
+              (demo/advance!)
+              (assert (= "Runtime signal: 99" (qt/get @demo/label :text)))
+              (finally (alter-var-root #'demo/advance-counter! (fn [_] old)))))
+          (d/define! "RuntimeTypes"
+            {:signals [{:name "payload" :params [:string :bool :double :int]}]
+             :slots [{:name "receive" :params [:string :bool :double :int]
+                      :handler 'jank-qt.dynamic-test/receive!}]})
+          (let [o (qt/make :RuntimeTypes {} w) values (atom nil)]
+            (qt/on! o :payload (fn [& args] (reset! values (vec args))))
+            (d/emit! o "payload(QString,bool,double,int)" "λ" true 2.5 4)
+            (assert (= ["λ" true 2.5 4] @values))
+            (d/invoke! o "receive(QString,bool,double,int)" "slot" false 3.5 5)
+            (assert (= [o ["slot" false 3.5 5]] @received))
+            (qt/off! o :payload)
+            (d/emit! o "payload(QString,bool,double,int)" "ignored" false 0 0)
+            (assert (= ["λ" true 2.5 4] @values)))
+          (qt/destroy! w)
+          (qt/later! 0 (fn []
+                         (assert (not (qt/alive? c)))
+                         (reset! passed true)
+                         (qt/stop!)))))
+      {:on-error :quit})
+    (assert @passed)
+    (println "dynamic moc-free signals, slots and live vars passed")))

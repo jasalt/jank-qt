@@ -44,6 +44,7 @@
 #include <QToolButton>
 #include <cstring>
 #include <exception>
+#include <functional>
 #include <iostream>
 #include <optional>
 #include <unordered_map>
@@ -71,7 +72,7 @@ namespace jqt
   inline char *argv[]{ arg0, nullptr };
   inline std::unordered_map<long long, QPointer<QObject>> objects;
   // Optional generated QObject classes, registered by jank-qt.moc/defqobject.
-  using object_factory = QObject *(*)();
+  using object_factory = std::function<QObject *()>;
   inline std::unordered_map<std::string, object_factory> custom_classes;
   inline bool register_class(char const *name, object_factory factory)
   {

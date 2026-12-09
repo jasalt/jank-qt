@@ -35,9 +35,18 @@ real moc-backed QObject, registered for the existing handle/property/signal
 API. Behavior lives in redefinable jank vars; native class shape stays fixed.
 See [the DSL guide](docs/qt-api/defqobject.md) and
 [ADR](docs/adr/2026-12-09-defqobject-moc-backed-qobject-dsl.md).
-A PySide-style **moc-free** backend is a separate next prototype, not part of
-this implementation. Raw examples remain available for comparison and custom
-native integrations.
+Raw examples remain available for comparison and custom native integrations.
+
+## Experimental moc-free runtime backend
+
+`./dev dynamic-demo` (or `./run dynamic-demo`) is a clearly separate
+PySide-style runtime metadata prototype. `jank-qt.dynamic/define!` accepts
+signals and slots as runtime data, without moc or per-class C++ generation.
+It requires matching **Qt private development headers** and currently has no
+stored-property support or class-shape hot reload. See
+[the runtime backend guide](docs/qt-api/dynamic.md) and
+[ADR](docs/adr/2026-12-09-runtime-metaobject-prototype.md).
+Run its optional tests with `JQT_TEST_DYNAMIC=1 ./run-tests`.
 
 ## D-Bus signal workbench
 

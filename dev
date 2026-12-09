@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 JANK=${JANK:-jank}
 name=${1:-counter}
-case "$name" in counter|dbus-monitor|moc-demo|qobject-demo|qobject-events) ;; *) echo 'usage: ./dev [counter|dbus-monitor|moc-demo|qobject-demo|qobject-events]' >&2; exit 1 ;; esac
+case "$name" in counter|dbus-monitor|moc-demo|qobject-demo|qobject-events|dynamic-demo) ;; *) echo 'usage: ./dev [counter|dbus-monitor|moc-demo|qobject-demo|qobject-events|dynamic-demo]'  >&2; exit 1 ;; esac
 if [[ -z ${JQT_NIX_ENV:-} && $(readlink -f "$(command -v "$JANK")") == /nix/store/* && ! -x target/jank-sys/bin/jank ]]; then
   ./build.sh counter >/dev/null
   [[ -x target/jank-sys/bin/jank ]] && JANK=$PWD/target/jank-sys/bin/jank
@@ -20,6 +20,11 @@ for f in $(pkg-config --cflags --libs "${qt_modules[@]}"); do
     -l*) flags+=("$f") ;;
   esac
 done
+if [[ $name == dynamic-demo ]]; then
+  qt_inc=$(pkg-config --variable=includedir Qt6Core)
+  qt_version=$(pkg-config --modversion Qt6Core)
+  flags+=(-I "$qt_inc/QtCore/$qt_version" -I "$qt_inc/QtCore/$qt_version/QtCore")
+fi
 lib_flags=()
 [[ -n ${JQT_NIX_ENV:-} ]] || lib_flags=(-L /usr/lib64)
 exec "$JANK" "${flags[@]}" -I src "${lib_flags[@]}" --module-path src:examples:test \

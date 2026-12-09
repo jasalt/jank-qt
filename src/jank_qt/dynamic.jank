@@ -1,0 +1,79 @@
+(ns jank-qt.dynamic
+  "Experimental runtime QObject classes using Qt's private meta-object builder.
+   No moc process or per-class C++ generation. Immutable class shapes."
+  (:require [jank-qt.core :as qt]
+            [clojure.string :as str])
+  (:include "jank_qt/dynamic.hpp"))
+
+(def types {:int "int" :double "double" :bool "bool" :string "QString"})
+(defonce definitions (atom {}))
+
+(defn- identifier! [s]
+  (when-not (and (string? s) (re-matches #"[A-Za-z][A-Za-z0-9_]*" s))
+    (throw (ex-info "dynamic: expected native identifier string" {:name s})))
+  s)
+
+(defn- method! [kind m]
+  (when-not (and (map? m)
+                (every? (if (= kind :signal) #{:name :params} #{:name :params :handler}) (keys m)))
+    (throw (ex-info "dynamic: invalid method options" {:method m})))
+  (identifier! (:name m))
+  (when-not (and (vector? (:params m)) (<= (count (:params m)) 10)
+                (every? types (:params m)))
+    (throw (ex-info "dynamic: unsupported parameters" {:method m})))
+  (when (= kind :slot)
+    (when-not (and (symbol? (:handler m)) (namespace (:handler m)))
+      (throw (ex-info "dynamic: handler must be a fully qualified symbol" {:method m}))))
+  (assoc m :signature (str (:name m) "(" (str/join "," (map types (:params m))) ")")))
+
+(defn define!
+  "Register an immutable runtime class. Example:
+   (define! \"Events\" {:signals [{:name \"changed\" :params [:int]}]
+                       :slots [{:name \"receive\" :params [:int]
+                                :handler 'app/receive!}]})
+   Identical repeats are no-ops; changed declarations require a restart.
+   Call inside Qt setup or after qt/start!, like other Qt operations."
+  [class-name spec]
+  (identifier! class-name)
+  (when (str/starts-with? class-name "Q")
+    (throw (ex-info "dynamic: Q-prefixed names reserved for native Qt classes" {:class class-name})))
+  (when-not (and (map? spec) (every? #{:signals :slots} (keys spec))
+                (vector? (get spec :signals [])) (vector? (get spec :slots [])))
+    (throw (ex-info "dynamic: expected :signals/:slots vectors" {:spec spec})))
+  (let [signal-specs (mapv #(method! :signal %) (get spec :signals []))
+        slot-specs (mapv #(method! :slot %) (get spec :slots []))
+        names (map :name (concat signal-specs slot-specs))]
+    (when-not (= (count names) (count (distinct names)))
+      (throw (ex-info "dynamic: duplicate names/overloads unsupported" {:class class-name})))
+    (qt/gui
+      #(if-let [old (get @definitions class-name)]
+         (when-not (= old spec)
+           (throw (ex-info "dynamic: shape changed; restart required" {:class class-name})))
+         (do
+           (cpp/jqt_dynamic.begin class-name)
+           (let [complete? (atom false)]
+             (try
+               (doseq [m signal-specs]
+                 (cpp/jqt_dynamic.add class-name (:signature m) "" "" true))
+               (doseq [m slot-specs]
+                 (cpp/jqt_dynamic.add class-name (:signature m)
+                                      (namespace (:handler m)) (name (:handler m)) false))
+               (cpp/jqt_dynamic.finish class-name)
+               (swap! definitions assoc class-name spec)
+               (reset! complete? true)
+               (finally (when-not @complete? (cpp/jqt_dynamic.abort class-name)))))))))
+  (keyword class-name))
+
+(defn dispatch-slot! [ns-name var-name self args]
+  (let [s (symbol ns-name var-name) v (find-var s)]
+    (when-not v (throw (ex-info "dynamic: handler var missing" {:var s :id self})))
+    (apply v self args))
+  nil)
+
+(defn invoke! [id signature & args]
+  (qt/gui #(cpp/jqt_qobject.invoke (cpp/cast cpp/long id) signature (vec args) false))
+  nil)
+
+(defn emit! [id signature & args]
+  (qt/gui #(cpp/jqt_qobject.invoke (cpp/cast cpp/long id) signature (vec args) true))
+  nil)
