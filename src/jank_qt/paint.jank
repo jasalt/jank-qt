@@ -1,7 +1,8 @@
 (ns jank-qt.paint
   "QWidget with a jank paintEvent. Handlers return drawing commands as data;
    this namespace validates and interprets them. C++ only owns the painter."
-  (:require [jank-qt.core :as qt])
+  (:require [jank-qt.core :as qt]
+            [jank-qt.widget :as widget])
   (:include "jank_qt/paint.hpp"))
 
 (def default-background "#ffffff")
@@ -49,12 +50,17 @@
   (doseq [[op c width points] cmds :when (= :polyline op)]
     (cpp/jqt_paint.polyline c (cpp/cast cpp/double width) (vec (mapcat identity points)))))
 
-;; Called by the native paintEvent while its QPainter is live. Validates the
-;; whole list before the first draw, so a bad command paints nothing.
+;; Called by the generated paintEvent while its QPainter is live. Validates
+;; the whole list before the first draw, so a bad command paints nothing.
+;; The white fill first is what a failed paint shows.
 (defn- paint! [id width height]
+  (cpp/jqt_paint.fill default-background)
   (let [f (qt/state id :paint-handler)]
     (when f (draw! (validate (f id width height))))
     nil))
+
+(widget/defwidget JankPaintWidget :QWidget
+  {:paint-event #'paint!})
 
 (defn make
   "Create a paint widget. Handler (f id width height) returns a vector of
