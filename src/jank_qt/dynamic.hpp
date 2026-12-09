@@ -7,22 +7,33 @@
 // A class definition is immutable once finished; instances share it. New
 // versions are separate definitions, so existing instances never see indexes
 // or metadata change underneath them.
+//
+// Inheritance: a definition copies its base's method and property tables and
+// appends its own, so a local index (relative to QObject) addresses the whole
+// runtime chain. Each entry remembers the class that declared it, for
+// QMetaObject::activate and parameter metadata. Overrides replace a handler in
+// the copied table without adding metadata.
 namespace jqt_dynamic
 {
   struct method_def
   {
     std::string ns, handler; // empty handler: signal
     QMetaType result;
+    QMetaObject const *owner{}; // declaring class; set by finish for own entries
+    int local{}; // index within owner's own methods
   };
   struct property_def
   {
     QMetaType type;
     QVariant initial;
-    int notify;
+    int notify; // owner-local signal index
+    QMetaObject const *owner{};
   };
   struct definition
   {
+    std::shared_ptr<definition const> base; // keeps the base meta-object alive
     QMetaObject *meta{};
+    std::size_t inherited_methods{}, inherited_props{};
     std::vector<method_def> methods; // indexed by local method index
     std::vector<property_def> props; // indexed by local property index
     ~definition() { free(meta); } // toMetaObject allocates one malloc block
@@ -63,10 +74,10 @@ namespace jqt_dynamic
       auto const &m = def->methods[index];
       if(m.handler.empty())
       {
-        QMetaObject::activate(this, def->meta, index, args);
+        QMetaObject::activate(this, m.owner, m.local, args);
         return;
       }
-      auto const method = def->meta->method(def->meta->methodOffset() + index);
+      auto const method = m.owner->method(m.owner->methodOffset() + m.local);
       auto const id = jqt::id_of(this);
       jqt::guard([&] {
         jqt::native_persistent_vector params;
@@ -93,7 +104,7 @@ namespace jqt_dynamic
       values[index] = next;
       watch(index);
       void *args[]{ nullptr, values[index].data() };
-      QMetaObject::activate(this, def->meta, p.notify, args);
+      QMetaObject::activate(this, p.owner, p.notify, args);
     }
 
   public:
@@ -109,7 +120,8 @@ namespace jqt_dynamic
     QMetaObject const *metaObject() const override { return def->meta; }
     void *qt_metacast(char const *name) override
     {
-      if(name && !std::strcmp(name, def->meta->className())) return this;
+      for(auto const *m = def->meta; name && m != &QObject::staticMetaObject; m = m->superClass())
+        if(!std::strcmp(name, m->className())) return this;
       return QObject::qt_metacast(name);
     }
     // Follows moc's chaining contract: handle local indexes, subtract our count.
@@ -144,15 +156,22 @@ namespace jqt_dynamic
     }
   };
 
-  inline void reserved(QByteArray const &name, bool property)
+  inline QMetaObject const &super_of(char const *cls)
   {
-    auto const &base = QObject::staticMetaObject;
+    auto const &base = pending.at(cls)->base;
+    return base ? *base->meta : QObject::staticMetaObject;
+  }
+
+  // Names must not shadow anything inherited: QObject or runtime base classes.
+  inline void reserved(char const *cls, QByteArray const &name, bool property)
+  {
+    auto const &base = super_of(cls);
     if(property ? base.indexOfProperty(name.constData()) >= 0 : [&] {
          for(int i = 0; i < base.methodCount(); ++i)
            if(base.method(i).name() == name) return true;
          return false;
        }())
-      throw std::runtime_error("dynamic: " + name.toStdString() + " conflicts with a QObject member");
+      throw std::runtime_error("dynamic: " + name.toStdString() + " conflicts with an inherited member");
   }
 
   inline QMetaMethodBuilder check(QMetaMethodBuilder m)
@@ -161,27 +180,39 @@ namespace jqt_dynamic
     return m;
   }
 
-  inline void begin(char const *name)
+  // super_name: native name of a finished runtime class, or "" for QObject.
+  inline void begin(char const *name, char const *super_name)
   {
     if(building.count(name) || definitions.count(name) || jqt::custom_classes.count(name))
       throw std::runtime_error("dynamic: class " + std::string(name) + " already exists");
+    auto d = std::make_shared<definition>();
+    if(*super_name)
+    {
+      auto const it = definitions.find(super_name);
+      if(it == definitions.end()) throw std::runtime_error("dynamic: unknown base class " + std::string(super_name));
+      d->base = it->second;
+      d->methods = it->second->methods;
+      d->props = it->second->props;
+      d->inherited_methods = d->methods.size();
+      d->inherited_props = d->props.size();
+    }
     auto b = std::make_unique<QMetaObjectBuilder>();
     b->setClassName(name);
-    b->setSuperClass(&QObject::staticMetaObject);
+    b->setSuperClass(d->base ? d->base->meta : &QObject::staticMetaObject);
     building.emplace(name, std::move(b));
-    pending.emplace(name, std::make_shared<definition>());
+    pending.emplace(name, std::move(d));
   }
 
   // Signals must precede other methods: Qt assumes signals are the first methods.
   inline int add_signal(char const *cls, char const *signature)
   {
     auto &d = *pending.at(cls);
-    for(auto const &m : d.methods)
-      if(!m.handler.empty()) throw std::runtime_error("dynamic: signals must precede methods");
+    for(auto i = d.inherited_methods; i < d.methods.size(); ++i)
+      if(!d.methods[i].handler.empty()) throw std::runtime_error("dynamic: signals must precede methods");
     auto const sig = QMetaObject::normalizedSignature(signature);
-    reserved(sig.left(sig.indexOf('(')), false);
+    reserved(cls, sig.left(sig.indexOf('(')), false);
     auto m = check(building.at(cls)->addSignal(sig));
-    d.methods.push_back({});
+    d.methods.push_back({ {}, {}, {}, nullptr, m.index() });
     return m.index();
   }
 
@@ -190,26 +221,40 @@ namespace jqt_dynamic
   {
     auto &b = *building.at(cls);
     auto const sig = QMetaObject::normalizedSignature(signature);
-    reserved(sig.left(sig.indexOf('(')), false);
+    reserved(cls, sig.left(sig.indexOf('(')), false);
     auto m = check(slot ? b.addSlot(sig) : b.addMethod(sig));
     m.setReturnType(result);
     m.setAccess(QMetaMethod::Public);
     auto const type = QMetaType::fromName(result);
     if(!type.isValid()) throw std::runtime_error("dynamic: unknown result type");
-    pending.at(cls)->methods.push_back({ ns, handler, type });
+    pending.at(cls)->methods.push_back({ ns, handler, type, nullptr, m.index() });
+  }
+
+  // Replace an inherited slot/method handler (PySide-style override). The
+  // signature must already exist in a runtime base; no metadata is added.
+  inline void override_method(char const *cls, char const *signature, char const *ns, char const *handler)
+  {
+    auto &d = *pending.at(cls);
+    auto const &base = super_of(cls);
+    auto const index = base.indexOfMethod(QMetaObject::normalizedSignature(signature).constData())
+      - QObject::staticMetaObject.methodCount();
+    if(index < 0 || index >= static_cast<int>(d.inherited_methods) || d.methods[index].handler.empty())
+      throw std::runtime_error("dynamic: no inherited slot or method " + std::string(signature));
+    d.methods[index].ns = ns;
+    d.methods[index].handler = handler;
   }
 
   inline void add_property(char const *cls, char const *name, char const *type_name,
                            int notify, QVariant initial)
   {
-    reserved(name, true);
+    reserved(cls, name, true);
     auto const type = QMetaType::fromName(type_name);
     if(!type.isValid() || (initial.metaType() != type && !initial.convert(type)))
       throw std::runtime_error("dynamic: invalid property default");
     auto p = building.at(cls)->addProperty(name, type_name, type, notify);
     p.setResettable(true);
     p.setStdCppSet(false);
-    pending.at(cls)->props.push_back({ type, initial, notify });
+    pending.at(cls)->props.push_back({ type, initial, notify, nullptr });
   }
   inline void prop_int(char const *c, char const *n, int s, long long v) { add_property(c, n, "int", s, QVariant(static_cast<int>(v))); }
   inline void prop_double(char const *c, char const *n, int s, double v) { add_property(c, n, "double", s, QVariant(v)); }
@@ -228,6 +273,8 @@ namespace jqt_dynamic
     auto d = pending.at(name);
     d->meta = building.at(name)->toMetaObject();
     if(!d->meta) throw std::runtime_error("dynamic: meta-object construction failed");
+    for(auto i = d->inherited_methods; i < d->methods.size(); ++i) d->methods[i].owner = d->meta;
+    for(auto i = d->inherited_props; i < d->props.size(); ++i) d->props[i].owner = d->meta;
     building.erase(name);
     pending.erase(name);
     definitions.emplace(name, d);
@@ -238,6 +285,7 @@ namespace jqt_dynamic
     building.erase(name);
     pending.erase(name);
   }
+  inline bool inherits(long long id, char const *cls) { return jqt::object(id)->inherits(cls); }
   inline bool exists(char const *name)
   {
     return building.count(name) || definitions.count(name) || jqt::custom_classes.count(name);

@@ -92,6 +92,43 @@ indexes and connections. Recreate objects (or the UI) from the new keyword.
 There is no instance migration; that is application policy. Old class
 metadata remains allocated while the process runs.
 
+### Inheritance
+
+`:extends` names a runtime base class, either a logical name string or a class
+keyword. The subclass's QMetaObject chains to the base's, so inherited
+properties, signals, slots and methods work on subclass instances. That covers
+`qt/get`/`set!`, `on!`, `invoke!`, `emit!`, `describe` and Qt's
+`inherits()`/`qobject_cast`.
+
+```clojure
+(defn base-step! [self] (qt/set! self :count (inc (qt/get self :count))))
+(defn child-step! [self]
+  ((d/super :Child "step()") self)       ; PySide: super().step()
+  (d/emit! self "stepped()"))
+
+(d/define! "Base"  {:properties [{:name "count" :type :int}]
+                    :slots [{:name "step" :handler #'base-step!}]})
+(d/define! "Child" {:extends "Base"
+                    :signals [{:name "stepped"}]
+                    :overrides [{:name "step" :handler #'child-step!}]})
+
+(d/superclass :Child)          ; => :Base
+(d/instance-of? obj :Base)     ; also true for native names, e.g. :QObject
+```
+
+- `:overrides` replaces the handler of an inherited slot or method; `:name` and
+  `:params` must match it exactly. No metadata is added and the result type is
+  inherited. Signals and properties cannot be overridden.
+- New members must not reuse any inherited name. That still means no overloads.
+- `(d/super cls signature)` returns the next implementation up the chain,
+  resolved on every call. Pass the class that the calling handler belongs to,
+  not the instance's class, like Python 2's `super(Class, self)`.
+- The base is resolved when the subclass is defined. A new version of the base
+  (`Base_2`) does not change existing subclasses. Redefining the subclass picks
+  it up, which counts as a shape change.
+- Only runtime classes can be bases. Native bases such as QWidget need a native
+  wrapper ([paint](paint.md), [model](model.md)).
+
 ## Value types
 
 | Type | Qt type | jank value |
@@ -120,8 +157,8 @@ writable through `qt/set!`.
   (`destroyed`, `objectName`, …). Q-prefixed class names are reserved.
 - Exact native signatures for `invoke!` and `emit!`; synchronous through the
   GUI-thread gateway.
-- Base class is always QObject (no widgets, no inheritance between runtime
-  classes), no QML registration, no enums. Arbitrary jank values (atoms,
+- The root is always QObject (no widget bases); runtime classes can extend
+  runtime classes. No QML registration, no enums. Arbitrary jank values (atoms,
   functions) cannot cross into Qt.
 - Runtime classes are not registered with `QMetaType`, so they cannot be used
   as argument types or in queued connections across threads by pointer.

@@ -63,9 +63,26 @@ valid. Applications recreate objects to adopt the new shape; automatic
 instance migration and in-place mutation are explicitly rejected because Qt
 caches metadata and connection indexes per object.
 
+## Inheritance between runtime classes
+
+A runtime class may `:extend` another runtime class. The builder's superclass
+is the base's QMetaObject, so Qt sees a normal chain. The definition copies
+the base's handler and property tables and appends its own. One local index,
+counted from QObject, then addresses the whole runtime chain inside the single
+`qt_metacall` override. Each entry records the QMetaObject that declared it, so
+`QMetaObject::activate` and parameter lookup use the declaring class and its
+local index. `qt_metacast` walks the chain.
+
+Overrides replace an inherited handler and add no metadata, which matches C++
+virtual overriding of an invokable. `super` resolves the next handler up from
+the named class, not from the instance's class, so chains of overrides cannot
+loop. Subclasses hold shared ownership of their base definition. The base's
+meta-object therefore outlives every subclass, including when the base is
+versioned.
+
 ## Deliberate limitations
 
-Inheritance (always QObject), widget base classes, overloads, QML, enums,
+Native base classes other than QObject, widget base classes, overloads, QML, enums,
 bindable properties, arbitrary types and custom converters are not included.
 Runtime classes are not QMetaType-registered, so their pointers cannot be
 signal/slot argument types. Calls are synchronous through the GUI-thread

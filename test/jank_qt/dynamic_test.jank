@@ -163,6 +163,90 @@
       (assert (= 1 (qt/get old :a)))
       (assert (rejects? #(qt/get old :b))))))
 
+(defn base-step! [self] (qt/set! self :count (inc (qt/get self :count))))
+(defn base-label [self] (str "count " (qt/get self :count)))
+(defn child-step! [self]
+  ((d/super :InheritChild "step()") self)
+  ((d/super :InheritChild "step()") self))
+(defn child-label [self] (str "child " ((d/super :InheritChild "label()") self)))
+(defn child-reset! [self]
+  (qt/set! self :count 0)
+  (d/emit! self "done()")
+  (d/emit! self "resetTo(int)" 0))
+
+(defn inheritance-tests [w]
+  (let [base (d/define! "InheritBase"
+               {:properties [{:name "count" :type :int}]
+                :signals [{:name "done"}]
+                :slots [{:name "step" :handler #'base-step!}]
+                :methods [{:name "label" :result :string :handler #'base-label}]})
+        child (d/define! "InheritChild"
+                {:extends "InheritBase"
+                 :properties [{:name "tag" :type :string :default "c"}]
+                 :signals [{:name "resetTo" :params [:int]}]
+                 :slots [{:name "reset" :handler #'child-reset!}]
+                 :overrides [{:name "step" :handler #'child-step!}
+                             {:name "label" :handler #'child-label}]})
+        b (qt/make base {} w)
+        o (qt/make child {:count 5} w)
+        counts (atom []) done (atom 0) resets (atom []) tags (atom [])]
+    (assert (= :InheritBase (d/superclass child)))
+    (assert (nil? (d/superclass base)))
+    ;; Inherited properties and signals are visible to introspection.
+    (assert (= {:count :int :tag :string} (select-keys (:props (qt/describe o)) [:count :tag])))
+    (assert (contains? (:signals (qt/describe o)) :count-changed))
+    (assert (d/instance-of? o :InheritBase))
+    (assert (d/instance-of? o :InheritChild))
+    (assert (d/instance-of? o :QObject))
+    (assert (not (d/instance-of? b :InheritChild)))
+    ;; Inherited NOTIFY and signals fire on subclass instances.
+    (qt/on! o :count-changed #(swap! counts conj %))
+    (qt/on! o :done #(swap! done inc))
+    (qt/on! o :reset-to #(swap! resets conj %))
+    (qt/on! o :tag-changed #(swap! tags conj %))
+    ;; Overridden slot calls super twice; the base instance is unaffected.
+    (d/invoke! o "step()")
+    (assert (= 7 (qt/get o :count)))
+    (assert (= [6 7] @counts))
+    (d/invoke! b "step()")
+    (assert (= 1 (qt/get b :count)))
+    (assert (= "child count 7" (d/invoke! o "label()")))
+    (assert (= "count 1" (d/invoke! b "label()")))
+    (d/invoke! o "reset()")
+    (assert (= [0 1 [0]] [(qt/get o :count) @done @resets]))
+    (assert (rejects? #(d/invoke! b "reset()")))
+    ;; The subclass's own property NOTIFY still fires.
+    (qt/set! o :tag "x")
+    (assert (= ["x"] @tags))
+    ;; Invalid inheritance.
+    (doseq [spec [{:extends "Missing"}
+                  {:extends :QWidget}
+                  {:extends "InheritBase" :properties [{:name "count" :type :int}]}
+                  {:extends "InheritBase" :signals [{:name "done"}]}
+                  {:extends "InheritBase" :slots [{:name "step" :handler #'child-step!}]}
+                  {:extends "InheritBase" :overrides [{:name "missing" :handler #'child-step!}]}
+                  {:extends "InheritBase" :overrides [{:name "done" :handler #'child-step!}]}
+                  {:extends "InheritBase" :overrides [{:name "step" :params [:int] :handler #'child-step!}]}
+                  {:overrides [{:name "step" :handler #'child-step!}]}]]
+      (assert (rejects? #(d/define! "BadChild" spec)) (pr-str spec)))
+    (assert (nil? (d/class-of "BadChild")))
+    (assert (rejects? #(d/super :InheritBase "step()")))
+    ;; Identical repeat is idempotent; a new base version is a shape change.
+    (assert (= child (d/define! "InheritChild"
+                       {:extends "InheritBase"
+                        :properties [{:name "tag" :type :string :default "c"}]
+                        :signals [{:name "resetTo" :params [:int]}]
+                        :slots [{:name "reset" :handler #'child-reset!}]
+                        :overrides [{:name "step" :handler #'child-step!}
+                                    {:name "label" :handler #'child-label}]})))
+    ;; Grandchild: chain of three, overriding again.
+    (let [gc (d/define! "InheritGrandchild" {:extends child})
+          g (qt/make gc {} w)]
+      (d/invoke! g "step()")
+      (assert (= 2 (qt/get g :count)))
+      (assert (= "child count 2" (d/invoke! g "label()")))
+      (assert (d/instance-of? g :InheritBase)))))
+
 (defonce failures (atom 0))
 (defn- checked
   "Run f; a failure is counted and stops Qt so -main reports it, not a hang."
@@ -201,6 +285,7 @@
     (property-tests w)
     (method-tests w)
     (version-tests w)
+    (inheritance-tests w)
     (let [{:keys [object other targets]} (value-type-tests w)]
       (qt/destroy! other)
       (qt/later! 0 (fn []

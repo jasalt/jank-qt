@@ -14,7 +14,7 @@ PySide application patterns. Ordered by how often a gap blocks real apps.
 | 6 | Widget base classes, paintEvent | per-class native wrapper | initial paint widget done; [guide](qt-api/paint.md) |
 | 7 | Threads / queued delivery | needs design | open |
 | 8 | QML registration | hard, separate track | open |
-| 9 | Runtime class inheritance | moderate | open |
+| 9 | Runtime class inheritance | moderate | done (`:extends`, `:overrides`, `super`) |
 | 10 | Non-slot Qt API coverage | via `cpp/` interop | open |
 | 11 | Private-header packaging | inherent | accepted |
 
@@ -84,8 +84,13 @@ registration and an engine setup. NOTIFY support helps. Separate track.
 
 ## 7. Inheritance between runtime classes
 
-No `class B(A)`/`super()`. Composition and versioned definitions cover much.
-Real inheritance needs metadata chaining between runtime classes.
+PySide has `class B(A)` and `super()`. **Done:** `:extends` chains the
+runtime QMetaObjects. Inherited properties, signals, slots and methods work on
+subclass instances, and `:overrides` replaces an inherited handler.
+`d/super` calls the base implementation, and `d/instance-of?`/`d/superclass`
+cover `isinstance`/`__bases__`. Only runtime classes can be bases; native
+virtuals still need item 1's wrappers. See the
+[guide](qt-api/dynamic.md#inheritance).
 
 ## 8. Non-slot Qt API
 
