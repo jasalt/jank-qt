@@ -712,3 +712,37 @@ namespace jqt
     if(!on && it != h->types.end()) h->types.erase(it);
   }
 }
+
+/* QObject pointers in typed interop are ids (ADR: weak references). A result
+ * becomes the object's id (nil for null). An argument takes an id or nil and
+ * is checked with qobject_cast, so a wrong class or dead id throws
+ * jqt::convert_error instead of passing a bad pointer. Ownership is not
+ * transferred either way: Qt's parent rules apply, and an unparented object
+ * returned from C++ lives until qt/destroy!. */
+namespace jank::runtime
+{
+  template <typename T>
+  requires(std::derived_from<T, QObject>)
+  struct convert<T *>
+  {
+    static object_ref into_object(T *const p)
+    {
+      return p ? make_box(jqt::id_of(const_cast<std::remove_const_t<T> *>(p))) : object_ref{ jank_nil };
+    }
+    static T *from_object(object_ref const o)
+    {
+      if(o.is_nil()) return nullptr;
+      if(!jqt::conv::is_int(o)) jqt::conv::fail("an object id or nil", o);
+      auto const id{ to_int(o) };
+      auto const it{ jqt::objects.find(id) };
+      auto *obj{ it == jqt::objects.end() ? nullptr : it->second.data() };
+      if(!obj) throw jqt::convert_error{ "jank-qt: dead or unknown object id " + std::to_string(id) };
+      auto *p{ qobject_cast<T *>(obj) };
+      if(!p)
+        throw jqt::convert_error{ std::string{ "jank-qt: object " } + std::to_string(id) + " is a "
+                                  + obj->metaObject()->className() + ", expected "
+                                  + T::staticMetaObject.className() };
+      return p;
+    }
+  };
+}
