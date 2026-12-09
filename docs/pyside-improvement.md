@@ -357,9 +357,9 @@ development machine (offscreen Qt, AOT `-O2`), 2026-12-09:
 | B5 10k polylines: jank paint vs the same in C++ | 490 ms vs 430 ms (validation 16 ms) |
 | B6 2000-char string, implicit vs explicit | 4.2 µs vs 4.5 µs |
 | B6 1000-string vector | 190 µs |
-| B7 `mount!` 1k nodes (100 rows of 9 labels) | 100 ms (`build`: 70 ms) |
-| B7 render, nothing or 2 labels changed | 15 ms (view fn + parse: 5 ms) |
-| B7 render, 100 keyed rows reversed | 15 ms |
+| B7 `mount!` 1k nodes (100 rows of 9 labels) | 50–100 ms (`build`: 35–70 ms) |
+| B7 render, nothing or 2 labels changed | 5–9 ms (view fn + parse: 3–5 ms) |
+| B7 render, 100 keyed rows reversed | 5–9 ms |
 
 Readings:
 - Reflective property access costs ~20 µs (name lookup and metadata), about
@@ -370,8 +370,8 @@ Readings:
   checking.
 - Paint time is dominated by Qt's antialiased raster drawing; jank adds ~12%.
 - Implicit conversion costs the same as the explicit escapes.
-- A 1k-node re-render costs ~15 ms, a third of it in building and parsing the
-  description. Matched nodes are still visited: equal props skip writes, and
+- A 1k-node re-render costs 5–9 ms (ranges span runs on a noisy machine),
+  about half of it in building and parsing the description. Matched nodes are still visited: equal props skip writes, and
   leaves skip child reconciliation. This is not a subtree cache. That fits
   interactive updates, not per-frame animation; use paint for that.
 
