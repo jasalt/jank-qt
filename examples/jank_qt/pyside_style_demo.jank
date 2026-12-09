@@ -68,6 +68,8 @@
   (let [sketch (ui :sketch)]
     (when-let [current (qt/state sketch :current)]
       (qt/swap-state! sketch dissoc :current)
+      ;; No explicit repaint!: setting :strokes emits strokesChanged, whose
+      ;; :paint handler repaints (as undo does).
       (qt/set! sketch :strokes (conj (qt/get sketch :strokes) (conj current (point ev))))))
   true)
 
