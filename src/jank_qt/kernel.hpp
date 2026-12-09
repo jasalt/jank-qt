@@ -678,6 +678,12 @@ namespace jqt
     auto *l{ p ? p->layout() : nullptr };
     return l && w ? l->indexOf(w) : -1;
   }
+  inline void layout_stretch(long long parent, long long child, int stretch)
+  {
+    if(auto *p = qobject_cast<QWidget *>(object(parent)))
+      if(auto *b = qobject_cast<QBoxLayout *>(p->layout()))
+        b->setStretchFactor(widget(child), stretch);
+  }
   // Move child to position index of parent's box layout.
   inline bool layout_insert(long long parent, long long child, int index, int stretch)
   {

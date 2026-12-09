@@ -8,6 +8,11 @@
 #include <QApplication>
 namespace jqt_ui_test {
 inline void click(long long id) { qobject_cast<QAbstractButton *>(jqt::object(id))->click(); }
+inline bool placed(long long p,long long c,int row,int col,int rs,int cs) {
+  auto *g=qobject_cast<QGridLayout*>(jqt::widget(p)->layout()); int r,x,h,w;
+  g->getItemPosition(g->indexOf(jqt::widget(c)),&r,&x,&h,&w);
+  return r==row && x==col && h==rs && w==cs; }
+inline int stretch(long long p) { return qobject_cast<QBoxLayout*>(jqt::widget(p)->layout())->stretch(0); }
 inline int top_levels() {
   jqt::drain_deletes();
   return static_cast<int>(QApplication::topLevelWidgets().size()); } }")
@@ -63,6 +68,14 @@ inline int top_levels() {
        [:QLabel {:key item :text item :id (keyword item)}])]))
 
 (defn- mount-tests []
+  (let [cell (atom [0 0]) grid (ui/mount! nil (fn [] [:QWidget {:layout :grid} [:QLabel {:id :l :cell @cell}]]))
+        n (atom 1) box (ui/mount! nil (fn [] [:QWidget {:layout :hbox} [:QLabel {:id :l :stretch @n}]]))
+        g (:l (ui/ids grid)) b (:l (ui/ids box))]
+    (reset! cell [2 3 4 5]) (ui/render! grid)
+    (check "cell and spans moved in place" (and (= g (:l (ui/ids grid))) (cpp/jqt_ui_test.placed (ui/root grid) g 2 3 4 5)))
+    (reset! n 7) (ui/render! box)
+    (check "stretch changed in place" (and (= b (:l (ui/ids box))) (= 7 (cpp/jqt_ui_test.stretch (ui/root box)))))
+    (ui/unmount! grid) (ui/unmount! box))
   (let [initial [:QWidget {:layout :vbox} [:QLabel {:id :l :text "old"}]]
         tree (atom initial) m (ui/mount! nil #(deref tree)) old (ui/root m)]
     (reset! tree [:QWidget {:layout :vbox} [:QLabel {:id :l :text "changed"}] [:QLabel {:key :new}] [:NoSuchClass]])

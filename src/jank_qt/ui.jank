@@ -177,7 +177,13 @@
         new-keys (node-key new-children)
         result (mapv (fn [k node]
                        (if-let [old (get old-by-key k)]
-                         (reconcile! old node ids stats)
+                         (let [child (reconcile! old node ids stats)
+                               prev (:props old) props (:props node) cid (:id child)]
+                           (when (not= (:cell prev) (:cell props))
+                             (attach! id cid (assoc props :cell (or (:cell props) [0 0]))))
+                           (when (not= (:stretch prev) (:stretch props))
+                             (cpp/jqt.layout_stretch id cid (cpp/cast cpp/int (or (:stretch props) 0))))
+                           child)
                          (do (swap! stats update :created inc)
                              (create-tree! node id ids))))
                      new-keys new-children)
@@ -191,13 +197,10 @@
     ;; means nothing moved, so skip asking Qt.
     (when (and (not= old-keys new-keys) (cpp/jqt.has_layout id))
       (doseq [[i child] (map-indexed vector result)
-              :let [cid (:id child) props (:props child)]]
-        (if (:cell props)
-          (when (not= (:cell props) (:cell (get old-by-key (nth new-keys i))))
-            (attach! id cid props))
-          (when (not= i (cpp/jqt.layout_index id cid))
-            (swap! stats update :moved inc)
-            (cpp/jqt.layout_insert id cid (cpp/cast cpp/int i) (cpp/cast cpp/int (or (:stretch props) 0)))))))
+              :let [cid (:id child) props (:props child)]
+              :when (and (nil? (:cell props)) (not= i (cpp/jqt.layout_index id cid)))]
+        (when (cpp/jqt.layout_insert id cid (cpp/cast cpp/int i) (cpp/cast cpp/int (or (:stretch props) 0)))
+          (swap! stats update :moved inc))))
     result))
 
 (defn- reconcile!
