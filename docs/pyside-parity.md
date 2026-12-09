@@ -7,7 +7,7 @@ PySide application patterns. Ordered by how often a gap blocks real apps.
 | # | Gap | Feasibility | Status |
 |---|-----|-------------|--------|
 | 1 | Multiple handlers per signal | cheap | done (keyed handlers) |
-| 2 | Event hooks via event filters | cheap | planned |
+| 2 | Event hooks via event filters | cheap | done (`on-event!`) |
 | 3 | QVariant / list / map / QObject* types | moderate | planned |
 | 4 | Per-object jank state | cheap | planned |
 | 5 | Model base classes (QAbstractListModel) | per-class native wrapper | open |
@@ -31,6 +31,10 @@ virtuals are C++ vtable dispatch, not meta-object lookup.
 - **Cheap partial step:** event filters. A handler installed on an existing
   object sees its events (mouse, key, resize, close, …) and may consume them.
   Covers most input handling; not painting.
+- **Done:** `on-event!`/`off-event!` install a per-object filter for any
+  QEvent type with typed maps for mouse, wheel, key and resize events; `true`
+  consumes. Works on all objects. Paint events can be observed but not drawn
+  into (no QPainter access), so custom painting still needs item 6.
 - **Full solution:** one native trampoline class per supported base
   (QWidget, QAbstractListModel, QAbstractTableModel, …) forwarding a chosen
   virtual set to jank handlers. This is what PySide's Shiboken generates for

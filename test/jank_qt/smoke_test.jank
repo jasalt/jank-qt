@@ -2,9 +2,20 @@
   (:refer-clojure :exclude [run!])
   (:require [jank-qt.core :as qt]
             [jank-qt.counter :as counter])
-  (:include "jank_qt/kernel.hpp" "QAbstractButton" "cstdlib"))
+  (:include "jank_qt/kernel.hpp" "QAbstractButton" "QMouseEvent" "QKeyEvent" "cstdlib"))
 
 (cpp/raw "namespace jqt_test { inline void click(long long id) { static_cast<QAbstractButton*>(jqt::object(id))->click(); } }")
+(cpp/raw "namespace jqt_test {
+inline bool send_mouse(long long id, int x, int y) {
+  QMouseEvent e(QEvent::MouseButtonPress, QPointF(x, y), QPointF(x, y), Qt::LeftButton, Qt::LeftButton, Qt::ShiftModifier);
+  return QCoreApplication::sendEvent(jqt::object(id), &e) && e.isAccepted(); }
+inline bool send_key(long long id) {
+  QKeyEvent e(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QStringLiteral(\"\\r\"));
+  QCoreApplication::sendEvent(jqt::object(id), &e); return true; }
+inline void type_a(long long id) {
+  QKeyEvent e(QEvent::KeyPress, Qt::Key_A, Qt::NoModifier, QStringLiteral(\"a\"));
+  QCoreApplication::sendEvent(jqt::object(id), &e); }
+inline void resize(long long id, int w, int h) { static_cast<QWidget*>(jqt::object(id))->resize(w, h); } }")
 (cpp/raw "namespace jqt_test { inline void reporter_error() { throw jank::error::internal_failure(\"bad runtime reporter\"); } }")
 (def results (atom {:pass 0 :fail 0}))
 (defn check [label expected actual]
@@ -116,6 +127,34 @@
               (qt/on! button :clicked :a (fn []))
               (qt/off! button :clicked)
               (check "off without key removes all" {} (qt/handlers button)))
+           #(let [seen (atom []) e (:e @state)]
+              (qt/on-event! e :mouse-button-press (fn [ev] (swap! seen conj ev) true))
+              (cpp/jqt_test.send_mouse (cpp/cast cpp/long e) 3 4)
+              (check "mouse event map" [{:type :mouse-button-press :x 3.0 :y 4.0
+                                         :button :left :modifiers #{:shift}}] @seen)
+              (reset! seen [])
+              (qt/on-event! e :key-press (fn [ev] (swap! seen conj (select-keys ev [:type :key :text])) nil))
+              (cpp/jqt_test.send_key (cpp/cast cpp/long e))
+              (check "key event map" [{:type :key-press :key :return :text "\r"}] @seen)
+              (qt/set! e :text "")
+              (cpp/jqt_test.type_a (cpp/cast cpp/long e))
+              (check "unconsumed key reaches widget" "a" (qt/get e :text))
+              (qt/on-event! e :key-press (fn [_] true))
+              (cpp/jqt_test.type_a (cpp/cast cpp/long e))
+              (check "consumed key is filtered" "a" (qt/get e :text))
+              (qt/on-event! (:w @state) :resize (fn [ev] (swap! seen conj [(:width ev) (:height ev)])))
+              (cpp/jqt_test.resize (cpp/cast cpp/long (:w @state)) 321 456)
+              (check "resize event" [321 456] (last @seen))
+              (check "unknown event throws" :bogus-event
+                     (:event (ex-data (thrown (fn [] (qt/on-event! e :bogus-event identity))))))
+              (qt/off-event! e :mouse-button-press)
+              (reset! seen [])
+              (cpp/jqt_test.send_mouse (cpp/cast cpp/long e) 1 1)
+              (check "off-event!" [] @seen)
+              (qt/off-event! (:w @state) :resize)
+              (qt/off-event! e :key-press)
+              (check "hook object not a listed child" true
+                     (every? qt/alive? (qt/children e))))
            #(let [seen (atom [])]
               (def var-handler (fn [] (swap! seen conj :old)))
               (qt/on! button :clicked #'var-handler)
@@ -171,7 +210,7 @@
               :wait)]
           ran)))
      {:on-error :print})
-    (check "all steps ran" 25 @ran))
+    (check "all steps ran" 26 @ran))
   (let [e (try (qt/run! (fn []
                           (let [b (qt/make :QPushButton {})]
                             (qt/on! b :clicked (fn [] (throw (ex-info "strict" {}))))

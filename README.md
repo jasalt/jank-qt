@@ -128,6 +128,7 @@ Build/run the standalone counter with `./run counter`. AOT nREPL is not availabl
 - Lifecycle: `start!`, `run!`, `stop!`/`quit!`, `running?`.
 - Objects: `make`, `add!`, `show!`, `destroy!`, `alive?`, `info`, `tree`, `find`, `children`.
 - Properties: `get`, `set!`, `set-quiet!`, `props`, `describe`.
+- Events: `(on-event! id :mouse-button-press f)` handles any QEvent type (kebab-case name) on any object through an event filter, before the object sees it. `f` gets a map (`:type`, plus `:x :y :button :modifiers` for mouse, `:key :text :auto-repeat :modifiers` for keys, `:width :height` for resize, `:delta-x :delta-y` for wheel); returning exactly `true` consumes the event. `off-event!` removes it. This replaces common PySide `mousePressEvent`/`keyPressEvent`/`closeEvent` overrides; painting is not supported.
 - Signals: `on!`, `off!`, `handlers`. `(on! id signal f)` replaces the signal's default handler; `(on! id signal key f)` adds a handler under `key` alongside others, and `(off! id signal key)` removes just that one. Handlers run in connection order; a throwing handler skips the rest for that emission. `handlers` returns keyword keys for default (fewest-argument) overloads and exact signature strings for other overloads, so none are hidden. These keys can be passed directly to `off!`.
 - Scheduling: `later!`, `gui`, `*gui-timeout-ms*`, `on-error`.
 

@@ -9,6 +9,8 @@
 (def ^:dynamic *gui-timeout-ms* 5000)
 (defonce ^:private class-cache (atom {}))
 (defonce ^:private live-handlers (atom {}))
+;; {id {event-type-int f}}
+(defonce ^:private event-handlers (atom {}))
 (defonce ^:private pending (atom {}))
 (defonce ^:private last-job (atom 0))
 (defonce ^:private started? (atom false))
@@ -83,8 +85,26 @@
     (apply f args))
   nil)
 
+(defn- event-map [type-int flat]
+  (let [m (into {} (map (fn [[k v]]
+                          [(keyword k)
+                           (case k
+                             "button" (keyword v)
+                             "modifiers" (set (map keyword v))
+                             "key" (if (string? v) (keyword (c/kebab (subs v 4))) v)
+                             v)])
+                        (partition 2 flat)))
+        n (cpp/jqt.event_type_name (cpp/cast cpp/int type-int))]
+    (assoc m :type (if n (keyword (c/kebab n)) type-int))))
+
+(defn dispatch-event! [id type-int flat]
+  (if-let [f (get-in @event-handlers [id type-int])]
+    (true? (f (event-map type-int flat)))
+    false))
+
 (defn forget! [id]
   (swap! live-handlers dissoc id)
+  (swap! event-handlers dissoc id)
   nil)
 
 (defn callback-error! [value kind message ctx id]
@@ -357,6 +377,32 @@
                   (fn [m] (let [left (drop-handler (get-in m [id index]) k)]
                             (if left (assoc-in m [id index] left) (update m id dissoc index)))))))
    nil))
+
+(defn- event-type [k]
+  (let [t (cpp/jqt.event_type (c/pascal (name k)))]
+    (when (neg? t)
+      (throw (ex-info (str "jank-qt: unknown event type " k) {:event k})))
+    t))
+
+(defn on-event!
+  "Handle a Qt event on any object via an event filter, before the object
+   sees it. Event types are kebab-case QEvent::Type names, e.g.
+   :mouse-button-press, :key-press, :resize, :close, :enter, :leave, :wheel.
+   f receives a map with :type and, per event kind, :x :y :button :modifiers,
+   :key :text :auto-repeat, :width :height, :delta-x :delta-y. Return true
+   (exactly) to consume the event. Replaces an existing handler; returns f."
+  [id event f]
+  (gui #(let [t (event-type event)]
+          (when-not (ifn? f) (throw (ex-info "jank-qt: handler is not callable" {:id id :event event})))
+          (cpp/jqt.watch_event id (cpp/cast cpp/int t) true)
+          (swap! event-handlers assoc-in [id t] f)))
+  f)
+
+(defn off-event! [id event]
+  (gui #(let [t (event-type event)]
+          (when (cpp/jqt.alive id) (cpp/jqt.watch_event id (cpp/cast cpp/int t) false))
+          (swap! event-handlers update id dissoc t)))
+  nil)
 
 (defn handlers
   "Registered handlers as {signal f} for default handlers; signals that have

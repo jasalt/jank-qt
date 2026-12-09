@@ -7,7 +7,13 @@
 #include <QCalendarWidget>
 #include <QCheckBox>
 #include <QColor>
+#include <QCloseEvent>
 #include <QComboBox>
+#include <QKeyEvent>
+#include <QMetaEnum>
+#include <QMouseEvent>
+#include <QResizeEvent>
+#include <QWheelEvent>
 #include <QCommandLinkButton>
 #include <QDateTimeEdit>
 #include <QDialog>
@@ -379,4 +385,124 @@ namespace jqt
     }, Qt::QueuedConnection);
   }
   inline void drain_deletes() { QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); }
+
+  // Event hooks: one filter object per watched object. Qt-owned state is only
+  // the watched id and the set of event types; handlers stay in jank atoms.
+  inline object_ref event_data(QEvent *e)
+  {
+    auto const mouse_button = [](Qt::MouseButton b) -> char const * {
+      switch(b)
+      {
+        case Qt::LeftButton: return "left";
+        case Qt::RightButton: return "right";
+        case Qt::MiddleButton: return "middle";
+        case Qt::NoButton: return "none";
+        default: return "other";
+      }
+    };
+    auto const modifiers = [&](Qt::KeyboardModifiers m) {
+      native_persistent_vector v;
+      if(m & Qt::ShiftModifier) v = v.push_back(make_box("shift"));
+      if(m & Qt::ControlModifier) v = v.push_back(make_box("control"));
+      if(m & Qt::AltModifier) v = v.push_back(make_box("alt"));
+      if(m & Qt::MetaModifier) v = v.push_back(make_box("meta"));
+      return make_box<persistent_vector>(v);
+    };
+    native_persistent_vector kv;
+    // Flat [name value ...]; jank turns names into keywords.
+    auto put = [&](char const *k, object_ref v) { kv = kv.push_back(make_box(k)).push_back(v); };
+    switch(e->type())
+    {
+      case QEvent::MouseButtonPress: case QEvent::MouseButtonRelease:
+      case QEvent::MouseButtonDblClick: case QEvent::MouseMove:
+      {
+        auto *m = static_cast<QMouseEvent *>(e);
+        put("x", make_box(m->position().x()));
+        put("y", make_box(m->position().y()));
+        put("button", make_box(mouse_button(m->button())));
+        put("modifiers", modifiers(m->modifiers()));
+        break;
+      }
+      case QEvent::Wheel:
+      {
+        auto *w = static_cast<QWheelEvent *>(e);
+        put("x", make_box(w->position().x()));
+        put("y", make_box(w->position().y()));
+        put("delta-x", make_box(w->angleDelta().x()));
+        put("delta-y", make_box(w->angleDelta().y()));
+        put("modifiers", modifiers(w->modifiers()));
+        break;
+      }
+      case QEvent::KeyPress: case QEvent::KeyRelease:
+      {
+        auto *k = static_cast<QKeyEvent *>(e);
+        auto const key = QMetaEnum::fromType<Qt::Key>().valueToKey(k->key());
+        put("key", key ? make_box(key) : make_box(static_cast<long long>(k->key())));
+        put("text", str(k->text()));
+        put("auto-repeat", make_box(k->isAutoRepeat()));
+        put("modifiers", modifiers(k->modifiers()));
+        break;
+      }
+      case QEvent::Resize:
+      {
+        auto *r = static_cast<QResizeEvent *>(e);
+        put("width", make_box(r->size().width()));
+        put("height", make_box(r->size().height()));
+        put("old-width", make_box(r->oldSize().width()));
+        put("old-height", make_box(r->oldSize().height()));
+        break;
+      }
+      default: break;
+    }
+    return make_box<persistent_vector>(kv);
+  }
+
+  class event_hook final : public QObject
+  {
+  public:
+    event_hook(QObject *watched, long long id) : QObject(watched), id(id)
+    { setObjectName("_jqt_event_hook"); watched->installEventFilter(this); }
+    std::vector<int> types; // QEvent::Type values with handlers
+  protected:
+    bool eventFilter(QObject *watched, QEvent *e) override
+    {
+      if(watched != parent()) return false;
+      auto const t = static_cast<int>(e->type());
+      if(std::find(types.begin(), types.end(), t) == types.end()) return false;
+      bool consumed = false;
+      guard([&] {
+        consumed = jank::runtime::truthy(call_var("dispatch-event!", make_box(id),
+                                                 make_box(t), event_data(e)));
+      }, "event", id);
+      return consumed;
+    }
+  private:
+    long long id;
+  };
+  inline event_hook *hook(long long id, bool create)
+  {
+    auto *o{ object(id) };
+    for(auto *child : o->children())
+      if(auto *h = dynamic_cast<event_hook *>(child)) return h;
+    return create ? new event_hook{ o, id } : nullptr;
+  }
+  inline int event_type(char const *name)
+  {
+    bool ok{};
+    auto const v = QMetaEnum::fromType<QEvent::Type>().keyToValue(name, &ok);
+    return ok ? v : -1;
+  }
+  inline object_ref event_type_name(int t)
+  {
+    auto const n = QMetaEnum::fromType<QEvent::Type>().valueToKey(t);
+    return n ? make_box(n) : jank_nil;
+  }
+  inline void watch_event(long long id, int t, bool on)
+  {
+    auto *h = hook(id, on);
+    if(!h) return;
+    auto it = std::find(h->types.begin(), h->types.end(), t);
+    if(on && it == h->types.end()) h->types.push_back(t);
+    if(!on && it != h->types.end()) h->types.erase(it);
+  }
 }
