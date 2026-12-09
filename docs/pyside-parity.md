@@ -1,0 +1,101 @@
+# PySide parity: gaps in the moc-free runtime backend
+
+Status of `jank-qt.dynamic` (see [guide](qt-api/dynamic.md),
+[ADR](adr/2026-12-09-runtime-metaobject-prototype.md)) against typical
+PySide application patterns. Ordered by how often a gap blocks real apps.
+
+| # | Gap | Feasibility | Status |
+|---|-----|-------------|--------|
+| 1 | Multiple handlers per signal | cheap | planned |
+| 2 | Event hooks via event filters | cheap | planned |
+| 3 | QVariant / list / map / QObject* types | moderate | planned |
+| 4 | Per-object jank state | cheap | planned |
+| 5 | Model base classes (QAbstractListModel) | per-class native wrapper | open |
+| 6 | Widget base classes, paintEvent | per-class native wrapper | open |
+| 7 | Threads / queued delivery | needs design | open |
+| 8 | QML registration | hard, separate track | open |
+| 9 | Runtime class inheritance | moderate | open |
+| 10 | Non-slot Qt API coverage | via `cpp/` interop | open |
+| 11 | Private-header packaging | inherent | accepted |
+
+## 1. Virtual overrides of native base classes (largest gap)
+
+PySide apps override virtual functions Qt calls internally: `paintEvent`,
+`mousePressEvent`, `resizeEvent`, `closeEvent`, `keyPressEvent`;
+`QAbstractListModel.rowCount`/`data` for model/view; `QThread.run`,
+`QValidator.validate`, `QSyntaxHighlighter.highlightBlock`.
+
+Runtime classes always derive from QObject. Runtime metadata cannot fix this:
+virtuals are C++ vtable dispatch, not meta-object lookup.
+
+- **Cheap partial step:** event filters. A handler installed on an existing
+  object sees its events (mouse, key, resize, close, …) and may consume them.
+  Covers most input handling; not painting.
+- **Full solution:** one native trampoline class per supported base
+  (QWidget, QAbstractListModel, QAbstractTableModel, …) forwarding a chosen
+  virtual set to jank handlers. This is what PySide's Shiboken generates for
+  every class.
+
+## 2. Value types
+
+Only int, double, bool, QString. PySide passes QColor, QPoint, QDateTime,
+QByteArray, lists/dicts, enums/flags, QObject*, and arbitrary Python objects.
+
+- Feasible: QVariant (any convertible value), QVariantList/QVariantMap as jank
+  vectors/maps, QObject* as handles, plus existing kernel conversions.
+- Arbitrary jank values through signals need a wrapper metatype and GC roots.
+
+## 3. Per-object jank state
+
+`self.foo = anything` is natural in Python. Here state lives in typed
+properties or atoms keyed by id. Feasible: a kernel-managed per-object jank
+map cleared on destruction.
+
+## 4. Multiple connections per signal
+
+`qt/on!` stored one handler per (object, signal); a second call replaced the
+first. PySide allows many connections and disconnecting a specific one.
+Feasible: handler collections and connection tokens.
+
+## 5. Threads
+
+Worker QObjects moved to threads and queued signals back to the GUI are
+common. Here delivery is direct, calls marshal synchronously to the GUI
+thread, and runtime classes are not metatype-registered. Needs explicit
+design for queued primitive/QVariant delivery and handler thread affinity.
+
+## 6. QML
+
+`QmlElement`-style registration of runtime types needs private QML
+registration and an engine setup. NOTIFY support helps. Separate track.
+
+## 7. Inheritance between runtime classes
+
+No `class B(A)`/`super()`. Composition and versioned definitions cover much.
+Real inheritance needs metadata chaining between runtime classes.
+
+## 8. Non-slot Qt API
+
+PySide exposes the entire API. Reflection reaches only properties, signals and
+invokables (QPainter, `QLayout::addWidget`, … are not reachable). jank's
+`cpp/` interop can call C++ directly; curated helpers make that practical.
+
+## 9. Packaging
+
+The runtime backend needs Qt private headers matching the installed Qt
+(`qt6-qtbase-private-devel` on Fedora). PySide avoids this by shipping
+matched builds. Accepted cost of the experiment; moc remains the fallback.
+
+## Recommended order
+
+1. Multiple handlers per signal.
+2. Event-filter hooks.
+3. QVariant/list/map/QObject* types.
+4. Per-object jank state.
+5. List model wrapper base class.
+6. Widget base class with paint events.
+7. Threads.
+8. QML.
+
+Items 1–4 are small and unlock the most common patterns; 5–6 need deliberate
+native wrapper design.
