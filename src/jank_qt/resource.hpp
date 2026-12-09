@@ -9,6 +9,7 @@
 #include <QByteArray>
 #include <QImage>
 #include <atomic>
+#include <memory>
 #include <gc/gc.h>
 #include <jank/runtime/obj/opaque_box.hpp>
 
@@ -29,17 +30,15 @@ namespace jqt::res
   template <typename T>
   struct holder
   {
-    std::atomic<T *> value;
+    std::shared_ptr<T const> value;
   };
 
   template <typename T>
-  void free_value(holder<T> *h)
+  bool free_value(holder<T> *h)
   {
-    if(auto *v{ h->value.exchange(nullptr) })
-    {
-      delete v;
-      --live;
-    }
+    if(!std::atomic_exchange(&h->value, std::shared_ptr<T const>{})) return false;
+    --live;
+    return true;
   }
 
   template <typename T>
@@ -53,7 +52,7 @@ namespace jqt::res
   template <typename T>
   object_ref own(T value)
   {
-    auto *h{ new holder<T>{ new T{ std::move(value) } } };
+    auto *h{ new holder<T>{ std::make_shared<T>(std::move(value)) } };
     ++live;
     auto box{ jank::runtime::make_box<opaque_box>(h, name<T>()) };
     GC_register_finalizer_no_order(GC_base(&*box), finalize<T>, h, nullptr, nullptr);
@@ -70,11 +69,12 @@ namespace jqt::res
   }
 
   template <typename T>
-  T const &get(object_ref o)
+  T get(object_ref o)
   {
     auto *h{ holder_of<T>(o) };
     if(!h) conv::fail(name<T>(), o);
-    auto *v{ h->value.load() };
+    auto v{ std::atomic_load(&h->value) };
+    GC_reachable_here(&*jank::runtime::expect_object<opaque_box>(o));
     if(!v) throw convert_error{ std::string{ "jank-qt: " } + name<T>() + " was released" };
     return *v;
   }
@@ -82,19 +82,12 @@ namespace jqt::res
   // release!: free now. Returns false if o was already released.
   inline bool release(object_ref o)
   {
-    if(auto *h{ holder_of<QImage>(o) })
-    {
-      auto const had{ h->value.load() != nullptr };
-      free_value(h);
-      return had;
-    }
-    if(auto *h{ holder_of<QByteArray>(o) })
-    {
-      auto const had{ h->value.load() != nullptr };
-      free_value(h);
-      return had;
-    }
-    conv::fail("a jank-qt resource", o);
+    bool released;
+    if(auto *h{ holder_of<QImage>(o) }) released = free_value(h);
+    else if(auto *h{ holder_of<QByteArray>(o) }) released = free_value(h);
+    else conv::fail("a jank-qt resource", o);
+    GC_reachable_here(&*jank::runtime::expect_object<opaque_box>(o));
+    return released;
   }
 
   inline object_ref kind(object_ref o)
@@ -106,9 +99,12 @@ namespace jqt::res
 
   inline bool released(object_ref o)
   {
-    if(auto *h{ holder_of<QImage>(o) }) return !h->value.load();
-    if(auto *h{ holder_of<QByteArray>(o) }) return !h->value.load();
-    conv::fail("a jank-qt resource", o);
+    bool empty;
+    if(auto *h{ holder_of<QImage>(o) }) empty = !std::atomic_load(&h->value);
+    else if(auto *h{ holder_of<QByteArray>(o) }) empty = !std::atomic_load(&h->value);
+    else conv::fail("a jank-qt resource", o);
+    GC_reachable_here(&*jank::runtime::expect_object<opaque_box>(o));
+    return empty;
   }
 
   inline long long live_count() { return live; }

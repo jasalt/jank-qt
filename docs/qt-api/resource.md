@@ -41,7 +41,9 @@ survive text conversion. Use `utf8` or `bytes`.
 - A finalizer frees the value some time after the last reference goes away.
   Images can be large, so release them with `release!` when finished in a
   loop. `live-count` reports how many values are still owned.
-- `release!` returns false if the value was already released. Any later use
+- Concurrent reads take an implicitly shared Qt value snapshot. Releasing the
+  handle does not invalidate a read or typed conversion already in progress.
+  Exactly one `release!` returns true; later calls return false. Any later use
   throws `jqt::convert_error` ("… was released").
 - The finalizer may run on any thread. That is why only reentrant types are
   resources. `QPixmap`, `QIcon` and `QCursor` belong to the GUI thread and are

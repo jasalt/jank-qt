@@ -7,7 +7,9 @@
 (cpp/raw "namespace jqt_resource_test {
 inline QImage inverted(QImage const &i) { QImage c{ i }; c.invertPixels(); return c; }
 inline QByteArray upper(QByteArray const &a) { return a.toUpper(); }
-inline int width_of(QImage const &i) { return i.width(); } }")
+inline int width_of(QImage const &i) { return i.width(); }
+static_assert(std::is_same_v<decltype(jqt::res::get<QImage>(std::declval<jqt::object_ref>())), QImage>);
+static_assert(std::is_same_v<decltype(jqt::res::get<QByteArray>(std::declval<jqt::object_ref>())), QByteArray>); }")
 
 (defn- thrown-message [f]
   (try (f) nil
@@ -57,6 +59,10 @@ inline int width_of(QImage const &i) { return i.width(); } }")
     (check "second release" false (r/release! img))
     (check "use after release" "jank-qt: jank-qt/QImage was released"
            (thrown-message #(r/image-size img))))
+  (let [img (r/image 8 8) gate (promise)
+        jobs (mapv (fn [_] (future @gate (r/release! img))) (range 8))]
+    (deliver gate true)
+    (check "one release wins" 1 (count (filter true? (mapv deref jobs)))))
   ;; Unreachable handles are freed by the GC; reachable ones survive.
   (r/collect!)
   (let [kept (r/image 2 2 "#00ff00")
