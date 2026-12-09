@@ -81,3 +81,29 @@ is missing and which backends could build it; `(ex-data e)` has `:needs` and
   create versions through `dynamic/define!` with `{:on-change :version}`.
 - Method calls: `moc/invoke!` for `:moc`, `dynamic/invoke!` for `:runtime`
   (which returns typed results).
+
+## REPL workflow
+
+Behavior is live on every backend: handlers passed as vars (`#'f`) are
+resolved on every call, so redefining the function takes effect immediately.
+Instances and connections survive. `:generated` can also swap override
+handlers with `w/set-handlers!`.
+
+Shape (base, overrides, properties, signals, slots, methods) is where the
+backends differ:
+
+| | `:generated` | `:moc` | `:runtime` |
+|---|---|---|---|
+| Re-evaluate the same definition | replaces handlers | no-op | returns the existing class |
+| Change the shape | throws; new name or restart | throws; restart | throws; or a new version with `dynamic/define!` and `{:on-change :version}` |
+| Existing instances | unchanged | unchanged | keep the old class; recreate them from the new keyword |
+| Class built | at compile time (C++) | at compile time (moc + C++) | when `define!` runs, no compiler |
+
+`defclass` itself doesn't pass `:on-change`, so versioning means calling
+`dynamic/define!` directly. `dynamic/class-of` returns the latest version.
+Old versions stay allocated and instances are not migrated. Runtime
+subclasses pick up a new base version only when they are redefined.
+
+In practice: on `:generated` and `:moc`, iterate on handlers and restart for
+shape changes. Use `:runtime` while the shape is still changing, then move to
+`:moc` or `:generated` once it settles, if the spec fits their limits.
