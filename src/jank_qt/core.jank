@@ -23,7 +23,8 @@
 
 (defn print-error [e ctx]
   (let [where (if-let [id (:id ctx)]
-                (str "handler " (:signal ctx) " on #" id)
+                (str (if (:override ctx) "override " "handler ")
+                     (or (:override ctx) (:signal ctx)) " on #" id)
                 (:context ctx))]
     (println (str "jank-qt: " where " threw: " (or (ex-message e) (pr-str e))
                   " " (pr-str (ex-data e))))))
@@ -103,7 +104,9 @@
                                   "error" "jank runtime error" signal id))))
   nil)
 
-(defn- event-map [type-int flat]
+(defn event-map
+  "Event map from the kernel's flat event data (also used by jank-qt.widget)."
+  [type-int flat]
   (let [m (into {} (map (fn [[k v]]
                           [(keyword k)
                            (case k
@@ -133,15 +136,17 @@
 (defn callback-error!
   "Report a callback error through @on-error. Returns false (the caller
    rethrows) under {:on-error :quit}. Context: :kind, :phase (:handler,
-   :override or :call), and :id with :signal, or :context."
+   :override or :call), and :id with :signal (:override for overrides), or
+   :context."
   [value kind message ctx id phase]
   (if (= :quit @callback-mode)
     false
     (let [e (if (= "value" kind) value (ex-info message {:kind (keyword kind)}))
           context (merge {:kind (keyword kind) :phase (keyword phase)}
-                         (if (pos? id)
-                           {:id id :signal (keyword (c/kebab ctx))}
-                           {:context ctx}))]
+                         (cond
+                           (not (pos? id)) {:context ctx}
+                           (= "override" phase) {:id id :override (keyword (c/kebab ctx))}
+                           :else {:id id :signal (keyword (c/kebab ctx))}))]
       (try (@on-error e context)
            (catch cpp/jank.runtime.object_ref bad
              (println (str "jank-qt: on-error itself threw: "

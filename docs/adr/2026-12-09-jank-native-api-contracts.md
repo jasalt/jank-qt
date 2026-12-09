@@ -51,7 +51,7 @@ text conversion, so callers choose `jqt::utf8` (throws on invalid UTF-8) or
 
 - Every public entry point throws ex-info. Native exceptions are translated at
   the layer boundary.
-- Common ex-data keys: `:id :class :prop :signal :method :phase` (`:prop`
+- Common ex-data keys: `:id :class :prop :signal :override :method :phase` (`:prop`
   is the existing reflective-API key). `:phase`
   is one of `:convert :call :handler :override :task`.
 - Handler and override exceptions never unwind through Qt. They are reported
