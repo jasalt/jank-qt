@@ -1,6 +1,6 @@
 # jank-qt
 
-A minimal, REPL-friendly Qt 6 Widgets kernel for [jank](https://jank-lang.org). It exposes integer object handles, kebab-case properties and signals, plain values, replaceable handlers, and synchronous GUI-thread calls. It deliberately has no reactive/declarative UI layer.
+A minimal, REPL-friendly Qt 6 Widgets kernel for [jank](https://jank-lang.org). It exposes integer object handles, kebab-case properties and signals, plain values, replaceable handlers, and synchronous GUI-thread calls. Optional layers add data-driven UI trees (`jank-qt.ui`), custom painting, list models and class definitions on top of that kernel.
 
 The C++ interop and error/lifecycle patterns are adapted from **glimmer-qt** (MIT); see `LICENSE`.
 
@@ -148,8 +148,7 @@ Defaults: `org.freedesktop.DBus`, `org.freedesktop.DBus.Properties`,
 `org.freedesktop.Notifications`, and `org.jankqt.Demo`. The status line shows
 subscription state or startup errors. QtDBus rejects an all-wildcard subscription;
 add interfaces explicitly through `monitor/interfaces` and call `start!` again.
-It
-it does not use privileged `BecomeMonitor`. Scalar arguments are converted
+It does not use privileged `BecomeMonitor`. Scalar arguments are converted
 through the kernel; unsupported compound D-Bus values may appear as nil.
 Rendering replaces the text pane per signal, so this is a low/moderate-rate
 interactive demo, not a high-throughput protocol analyzer.
@@ -235,4 +234,4 @@ Tested on Linux x86-64, Fedora 44, Qt 6.11.2, with `QT_QPA_PLATFORM=offscreen`:
 
 ## Limits
 
-The class whitelist is the `JQT_CLASSES` X-macro in `src/jank_qt/kernel.hpp`; adding a class takes one entry and a rebuild. The fixed kernel has no QML, custom-paint, reactive-state, or declarative-mount support. Optional `jank-qt.moc` adds custom QObject classes/signals through `raw` or `defqobject`; the latter supplements the whitelist with a runtime factory registry. C++ header changes require recompilation and are not REPL-redefinable (`build.sh` clears the affected module cache). Only one `QApplication` and one active event loop are supported. `start!` requires a fresh process and cannot be restarted after stopping. `run!` may be called again only on the original application thread. After the loop stops, calls from other threads fail rather than touching Qt objects on the wrong thread.
+The class whitelist is the `JQT_CLASSES` X-macro in `src/jank_qt/kernel.hpp`; adding a class takes one entry and a rebuild. There is no QML support. Custom painting (`jank-qt.paint`) is limited to the documented display-list commands, and `ui/mount!` re-renders on watched atoms rather than providing a general reactive-state system. Optional `jank-qt.moc` adds custom QObject classes/signals through `raw` or `defqobject`; the latter supplements the whitelist with a runtime factory registry. C++ header changes require recompilation and are not REPL-redefinable (`build.sh` clears the affected module cache). Only one `QApplication` and one active event loop are supported. `start!` requires a fresh process and cannot be restarted after stopping. `run!` may be called again only on the original application thread. After the loop stops, calls from other threads fail rather than touching Qt objects on the wrong thread.
