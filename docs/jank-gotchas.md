@@ -202,3 +202,24 @@ header. jank-qt owns those in `src/jank_qt/convert.hpp`.
 The analyzer passes a literal as `const char *` to the C++ overload set
 instead of using the trait. Use a runtime value or `cpp/cast` when the
 conversion's checking matters.
+
+## `cpp/new` allocates on the GC heap
+
+`(cpp/new cpp/QToolBar)` returns memory from Boehm's heap
+(`GC_is_heap_ptr` is true). Freeing it with `cpp/delete` works, but anything
+Qt owns is freed with plain `delete`: parented children, `deleteLater`,
+`qt/destroy!`. That aborts with `free(): invalid size`. Create Qt objects
+that Qt will own in C++ instead (`cpp/raw` with
+`inline long long make() { return jqt::id_of(new QToolBar); }`), or use
+`qt/make`.
+
+## Enums need one `convert<T>` specialization each
+
+jank converts every enum to an integer through a partial specialization
+constrained on `std::is_enum_v`. A second generic one (say, for all Qt
+enums) is ambiguous with it, so keyword conversion needs a full
+specialization per enum: `JQT_ENUM(T)` or `native/defenum`. `QFlags<E>` is a
+class template, so one partial specialization covers all registered flags.
+A bare integer literal is a native `int` and doesn't convert to an enum;
+pass `(identity 2)`. `QtPrivate::IsQEnumHelper<T>::Value` is an enumerator,
+not a `bool`, so a `requires` clause must cast it.
