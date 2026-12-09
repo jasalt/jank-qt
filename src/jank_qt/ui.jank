@@ -211,7 +211,9 @@
     (when-let [k (get-in new [:props :id])] (swap! ids assoc k id))
     (update-props! id (:props old) (:props new))
     (assoc new :id id
-               :children (reconcile-children! id (:children old) (:children new) ids stats))))
+               :children (if (or (seq (:children old)) (seq (:children new)))
+                           (reconcile-children! id (:children old) (:children new) ids stats)
+                           []))))
 
 (defn mount!
   "Render (view) into parent (nil for a top-level window) and keep it in sync.

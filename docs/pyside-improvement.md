@@ -371,7 +371,8 @@ Readings:
 - Paint time is dominated by Qt's antialiased raster drawing; jank adds ~12%.
 - Implicit conversion costs the same as the explicit escapes.
 - A 1k-node re-render costs ~15 ms, a third of it in building and parsing the
-  description. Unchanged subtrees are skipped by value equality. That fits
+  description. Matched nodes are still visited: equal props skip writes, and
+  leaves skip child reconciliation. This is not a subtree cache. That fits
   interactive updates, not per-frame animation; use paint for that.
 
 Hot paths (paint, model `data`) keep explicit, scoped C++ computation.
