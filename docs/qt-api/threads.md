@@ -7,9 +7,8 @@ every handler and (in a future reactive layer) all UI state. Other threads
 compute plain immutable values and hand results back with `later!` or `gui`.
 
 This follows Qt's rules and fits what jank supports today. The kernel needs no
-new threading machinery for it. The `jank-qt.task` API below is a **proposal**
-and is not implemented. The rest of this document describes current
-behaviour and measurements.
+new threading machinery for it. [`jank-qt.task`](#jank-qttask) packages the
+pattern: background work whose callbacks run on the GUI thread.
 
 References:
 
@@ -142,12 +141,12 @@ Before allowing this, test it in a **throwaway process**: run jank code on
 `QThreadPool::globalInstance()` threads while forcing heavy allocation and
 GC. Never run this test in a live application.
 
-## Proposed `jank-qt.task` API (not implemented)
+## `jank-qt.task`
 
-About 80–120 lines of jank on top of `future` and `later!`. The kernel
-only needs an `ideal_thread_count` helper.
+`(require '[jank-qt.task :as task])`. Plain jank on top of `future` and
+`later!`; no kernel changes.
 
-### `task`: background work, results on the GUI thread
+### `start!`: background work, results on the GUI thread
 
 ```clojure
 (def t
@@ -158,30 +157,40 @@ only needs an `ideal_thread_count` helper.
               (= i n)      acc
               :else        (do (progress! i n)
                                (recur (inc i) (conj acc (work i)))))))
-    {:on-progress (fn [i n] (swap! state assoc :progress [i n]))
-     :on-done     (fn [v]   (swap! state assoc :result v))
-     :on-error    (fn [e]   (swap! state assoc :error (ex-message e)))}))
+    {:on-progress (fn [i n] (qt/set! bar {:value (quot (* 100 i) n)}))
+     :on-done     (fn [v]   (show-result! v))
+     :on-error    (fn [e]   (show-error! (ex-message e)))
+     :on-finished (fn [status] (qt/set! spinner {:visible false}))
+     :owner       window}))   ; cancelled when window is destroyed
 
-(task/cancel! t)
+(task/cancel! t)   ; => true if it was running
+(task/status t)    ; :running :done :failed :cancelled
 ```
 
-- The work function runs in a `future`.
-- All callbacks run on the GUI thread through `later!`.
-- `progress!` is throttled to one queued callback at a time, so fast loops
-  cannot flood the event queue.
-- An error without `:on-error` goes to `@on-error`.
-- After `cancel!`, the task delivers no further callbacks, even if the
-  work function ignores the flag.
+- The work function runs in a `future`. Every callback runs on the GUI
+  thread.
+- Progress is coalesced: at most one progress delivery is queued, and it
+  carries the latest arguments. A tight loop calling `progress!` can't flood
+  the event queue.
+- After `cancel!`, no callback runs except `:on-finished` with `:cancelled`,
+  even if the work function ignores `cancelled?`.
+- An error without `:on-error` goes to `qt/on-error` with `:phase :task`.
+  Under `{:on-error :quit}` it stops `run!`. A throwing callback is reported
+  the same way.
+- With `:owner`, destroying that object cancels the task. A dead owner is
+  rejected when the task starts.
 
-### `pmapv`: parallel map
+### `latest`: newest result wins
 
 ```clojure
-(task/pmapv f coll)            ; blocking; call inside a task, never on the GUI thread
-(task/pmapv f coll {:chunks 8})
+(defonce search (task/latest))
+
+(defn on-query [q]
+  (task/run! search #(find-matches q) {:on-done show-matches!}))
 ```
 
-Splits `coll` into `idealThreadCount` chunks, maps each chunk in a `future`,
-and concatenates the results in order. Reduce the result inside the same task.
+Each `run!` cancels the slot's previous task, so `:on-done` only ever sees the
+result of the newest query.
 
 ### `worker`: long-running producer
 
@@ -191,16 +200,27 @@ and concatenates the results in order. Reduce the result inside the same task.
     (fn [{:keys [emit! cancelled?]}]
       (while (not (cancelled?))
         (emit! (poll-sensor))))
-    {:on-event #(swap! state update :samples conj %)}))
+    {:on-event #(swap! state update :samples into %)   ; a vector per delivery
+     :max-buffered 10000}))
 
 (task/cancel! w)
 ```
 
 This is the jank-qt version of Qt's "worker QObject in its own QThread"
-pattern, without per-thread event loops.
+pattern, without per-thread event loops. Values emitted since the last
+delivery arrive as one vector, in order, and only one delivery is queued at a
+time. When `:max-buffered` values are waiting, `emit!` blocks until the GUI
+thread catches up, so a fast producer slows down instead of growing memory.
 
-`emit!` batches values. Everything emitted since the last flush reaches
-`:on-event` in a single `later!` job, in order.
+### `pmapv`: parallel map
+
+```clojure
+(task/pmapv f coll)            ; inside a task; throws on the GUI thread
+(task/pmapv f coll {:chunks 8})
+```
+
+Splits `coll` into `QThread::idealThreadCount()` chunks (or `:chunks`), maps
+each chunk in a `future`, and returns the results in order.
 
 ### Reactive integration
 
@@ -209,9 +229,8 @@ graph on the GUI thread:
 
 - A `swap!` on a reactive atom from another thread is forwarded with `later!`.
 - Many changes in one event-loop turn cause one re-render.
-- `r/resource` wraps `task`, with "latest result wins" semantics. A new run
-  cancels the previous one. A generation token makes the effect ignore late
-  results from older runs.
+- `r/resource` wraps `task/latest`: a new run cancels the previous one, so
+  late results from older runs never arrive.
 
 ```clojure
 (let [{:keys [status value]} @(r/resource #(search @query))]

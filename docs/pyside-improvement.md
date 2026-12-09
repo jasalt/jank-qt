@@ -269,7 +269,8 @@ naming the backend that can. Capabilities are visible, not hidden.
 
 ## Phase 4: tasks and asynchronous resources
 
-Implement the [`jank-qt.task` proposal](qt-api/threads.md#proposed-jank-qttask-api-not-implemented):
+**Done:** [`jank-qt.task`](qt-api/threads.md#jank-qttask) (`start!`, `latest`/`run!`,
+`worker`, `pmapv`), tested by `task-test`. Planned scope:
 - background work whose results are delivered on the GUI thread;
 - cooperative cancellation and progress;
 - "latest result wins" resources for searches and loads;
@@ -375,5 +376,5 @@ Implicit conversion is for ergonomics, not for inner loops.
 | 2 | Typed interop | done; B1–B6 baselines recorded (B7 waits for phase 5) |
 | 3a | Curated overrides | done: [`defwidget`](qt-api/widget.md), paint and model migrated |
 | 3b | Unified class DSL | `:moc` backend done (`defqobject` with `extends`/`override`); one spec over all three backends open |
-| 4 | Tasks | proposal in [threads](qt-api/threads.md) |
+| 4 | Tasks | done: [`jank-qt.task`](qt-api/threads.md#jank-qttask) |
 | 5 | Declarative UI and conveniences | planned |
