@@ -10,6 +10,8 @@
 (n/defenum QComboBox InsertPolicy)   ; repeated declarations are harmless
 (n/defenum Qt Orientation)           ; predeclared in convert.hpp
 (n/defnative QToolBar)
+(n/defnative QToolBar)               ; repeated declarations are harmless
+(n/defnative QSlider)                ; built-in: a no-op
 (cpp/raw "namespace jqt_native_test { inline long long toolbar() { return jqt::id_of(new QToolBar); }
 inline long long form() { return jqt::id_of(new QFormLayout); }
 inline QWidget *child(QWidget *parent) { return new QLabel(parent); }

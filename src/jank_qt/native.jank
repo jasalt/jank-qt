@@ -9,11 +9,17 @@
 
 (defmacro defnative
   "Make class cls (symbol, e.g. QHeaderView) usable with `with`. Built-in
-   jank-qt classes and QObject are predefined. header defaults to the class
-   name. Use as a top-level form, before any `with` that names the class."
+   jank-qt classes and QObject are predefined, so declaring them is a no-op,
+   as is repeating a declaration (require :reload). header defaults to the
+   class name. Use as a top-level form, before any `with` that names the
+   class."
   ([cls] `(defnative ~cls ~(name cls)))
   ([cls header]
-   `(cpp/raw ~(str "#include \"jank_qt/native.hpp\"\n#include <" header ">\nJQT_AS(" (name cls) ")"))))
+   (let [c (name cls)]
+     (if (cpp/jqt.builtin_class c)
+       nil
+       `(cpp/raw ~(str "#include \"jank_qt/native.hpp\"\n#include <" header ">\n"
+                       "#ifndef JQT_AS_" c "\n#define JQT_AS_" c "\nJQT_AS(" c ")\n#endif\n"))))))
 
 (defn id!
   "Return id unchanged, or throw ex-info if it is not an integer handle.

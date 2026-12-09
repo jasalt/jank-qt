@@ -239,6 +239,14 @@ namespace jqt
     if(!w) throw std::runtime_error{ "jank-qt: object is not a widget" };
     return w;
   }
+  // True for the classes qt/make creates natively (JQT_CLASSES) and QObject.
+  inline bool builtin_class(char const *name)
+  {
+#define JQT_IS(T) if(!std::strcmp(name, #T)) return true;
+    JQT_CLASSES(JQT_IS)
+#undef JQT_IS
+    return !std::strcmp(name, "QObject");
+  }
   inline long long make(char const *name, long long parent)
   {
     ensure_app();
