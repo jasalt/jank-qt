@@ -63,7 +63,9 @@
 
 (defn cancel!
   "Cancel t (a task or worker). Only :on-finished runs afterwards, even if the work
-   function ignores cancelled?. Returns true if t was running."
+   function ignores cancelled?. Also silences a task that already finished
+   but whose callbacks are still queued; its status stays :done or :failed.
+   Returns true if t was running."
   [t]
   (reset! (:silenced t) true)
   (finish! t :cancelled))
@@ -182,7 +184,9 @@
   (atom nil))
 
 (defn run!
-  "Cancel slot's current task and start! a new one. Returns the task."
+  "Cancel slot's current task and start! a new one. Returns the task.
+   Runs on the GUI thread (via qt/gui), so a worker thread calling it waits
+   for the event loop, and it throws once the loop has stopped."
   ([slot work] (run! slot work {}))
   ([slot work opts]
    (qt/gui #(let [t (start! work opts)

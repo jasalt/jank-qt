@@ -192,7 +192,13 @@ GC. Never run this test in a live application.
 ```
 
 Each `run!` cancels the slot's previous task, so `:on-done` only ever sees the
-result of the newest query.
+result of the newest query. That includes a previous task that already
+finished but whose `:on-done` is still queued: it is dropped, and its status
+stays `:done`.
+
+`run!` swaps the slot on the GUI thread. Call it from GUI code; from a worker
+thread it blocks until the event loop runs it, and it throws once the loop
+has stopped.
 
 ### `worker`: long-running producer
 
