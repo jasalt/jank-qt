@@ -34,9 +34,9 @@ are predefined. For any other public Qt class, declare it once at top level:
 (n/defnative QFormLayout "QFormLayout") ; explicit header
 ```
 
-`with` can't use the class name directly because jank can't spell
-`qobject_cast<T *>`: there is no template-argument syntax, and `cpp/cast`
-rejects downcasts. `defnative` generates `jqt::as::T(id)` instead. It is
+`with` can't use the class name directly because jank can't call
+`qobject_cast<T *>` here: neither the `#cpp` DSL form nor `cpp/cast`/
+`cpp/unsafe-cast` performs the downcast. `defnative` generates `jqt::as::T(id)` instead. It is
 C++ and has to be compiled before use, so put it in a top-level form ahead of
 the `with` (see [gotchas](../jank-gotchas.md)).
 

@@ -137,13 +137,17 @@ top-level forms it works. Emit declarations from one macro and reference them
 from later forms, or dispatch at runtime: `defqobject` registers a factory from
 inside the `cpp/raw` (a static initializer) and `qt/make` looks it up by name.
 
-## Calling C++ templates and downcasting
+## Downcasting QObject pointers
 
-jank can't spell template arguments, and `cpp/cast` refuses downcasts:
+C++ template syntax in a symbol doesn't work; use the `#cpp` DSL for template
+types and member pointers (`#cpp (:&member QComboBox currentIndexChanged)`
+works). Downcasts still fail, though, on jank 2026-12:
 
 ```clojure
-(cpp/qobject_cast<QComboBox*> o)   ;; Unable to find `qobject_cast<QComboBox*>`
-(cpp/cast (:* QComboBox) o)        ;; Invalid cast from `QObject*` to `QComboBox*`
+(cpp/qobject_cast<QComboBox*> o)              ;; Unable to find `qobject_cast<QComboBox*>`
+((#cpp (qobject_cast (:* QComboBox))) o)      ;; No matching overload of `qobject_cast`
+(cpp/cast (:* QComboBox) o)                   ;; Invalid cast from `QObject*` to `QComboBox*`
+(cpp/unsafe-cast (:* QComboBox) o)            ;; Invalid unsafe-cast
 ```
 
 Wrap the instantiation in a plain C++ function (`jqt::as::QComboBox(id)` in
