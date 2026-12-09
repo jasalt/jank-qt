@@ -11,6 +11,7 @@ check() {
   grep -qE "$2" <<<"$out" || { echo "run-tests: $1 did not report success" >&2; exit 1; }
 }
 check model-test '^QAbstractListModel virtual forwarding and demo passed$'
+check paint-test '^paint widget rendering, validation and lifecycle passed$'
 check start-test '^start! and 1,000 cross-thread calls passed$'
 check smoke-test '^\{:pass [0-9]+, :fail 0\}$'
 check moc-test '^moc signal and var redefinition passed$'

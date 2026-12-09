@@ -30,6 +30,9 @@ Resize/exposure also paints normally. Do not mutate UI or block in handlers.
 Errors use the existing Qt callback policy; no exception crosses Qt's event
 boundary. A failed paint shows the widget white.
 
+`./run-tests` includes `paint-test`, which renders the widget to an image and
+checks pixels, validation errors, live redefinition and cleanup.
+
 `pyside-style-demo` uses this widget with existing mouse event hooks: blue
 saved strokes, orange in-progress strokes, undo, and Escape cancellation.
 
