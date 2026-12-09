@@ -2,8 +2,10 @@
   "Direct C++ Qt API access from jank for what reflection cannot reach
    (non-slot methods, enums, value types). Handles become typed pointers only
    inside `with`, on the GUI thread; pointers never outlive the body."
-  (:require [jank-qt.core :as qt])
-  (:include "jank_qt/native.hpp"))
+  (:require [clojure.string :as str]
+            [jank-qt.convert :as c]
+            [jank-qt.core :as qt])
+  (:include "jank_qt/typed.hpp"))
 
 (defmacro defnative
   "Make class cls (symbol, e.g. QHeaderView) usable with `with`. Built-in
@@ -45,3 +47,96 @@
                                     `(cpp/cast cpp/long (id! ~id)))])
                        (partition 3 bindings))]
          ~@body))))
+
+;; Typed signal connections (typed.hpp). Qt holds only (id, key) integers;
+;; handlers live here, keyed by connection.
+(defonce ^:private typed-handlers (atom {}))   ; key -> {:id :signal :name :f}
+(defonce ^:private typed-keys (atom {}))       ; [id signal name] -> key
+(defonce ^:private last-key (atom 0))
+
+(defn- cpp-ident [s] (str/replace s #"[^A-Za-z0-9_]" "_"))
+
+(defmacro defsignal
+  "Declare a compile-time-checked connection for C++ signal T::signal, e.g.
+   (defsignal QComboBox currentIndexChanged). The compiler checks the signal
+   and deduces its parameters; arguments convert like `with` values. For an
+   overloaded signal give the parameter types:
+   (defsignal QComboBox activated [int]) declares :QComboBox/activated.
+   header defaults to the class name. Use as a top-level form, before any
+   connect! naming the signal. Private signals (QTimer/timeout) work."
+  ([cls signal] `(defsignal ~cls ~signal nil ~(name cls)))
+  ([cls signal params] `(defsignal ~cls ~signal ~params ~(name cls)))
+  ([cls signal params header]
+   (let [c (name cls) s (name signal)
+         key (str c "/" (c/kebab s))
+         id (cpp-ident (str c "__" s (when params (str "__" (str/join "_" (map name params))))))
+         ptr (if params
+               (str "qOverload<" (str/join ", " (map name params)) ">(&::" c "::" s ")")
+               (str "&::" c "::" s))]
+     `(cpp/raw ~(str "#include \"jank_qt/typed.hpp\"\n#include <" header ">\n"
+                     "JQT_SIGNAL_REGISTER(" id ", " c ", " s ", " (pr-str key) ", " ptr ")")))))
+
+(defn- signal-name [signal]
+  (when-not (and (keyword? signal) (namespace signal))
+    (throw (ex-info "jank-qt: typed signal must be a keyword like :QComboBox/current-index-changed"
+                    {:signal signal :phase :call})))
+  (str (namespace signal) "/" (name signal)))
+
+(defn dispatch! [id key args]
+  (when-let [{:keys [f]} (clojure.core/get @typed-handlers key)]
+    (apply f args))
+  nil)
+
+(defn- drop-key! [key]
+  (when-let [{:keys [id signal name]} (clojure.core/get @typed-handlers key)]
+    (cpp/jqt.typed.disconnect (cpp/cast cpp/long key))
+    (swap! typed-handlers dissoc key)
+    (swap! typed-keys dissoc [id signal name])))
+
+(defn connect!
+  "Connect f to a signal declared with defsignal, checked by the C++
+   compiler: (connect! id :QComboBox/current-index-changed f). Like qt/on!,
+   (connect! id signal f) replaces the default handler and
+   (connect! id signal name f) adds or replaces a named one. f must accept
+   the signal's public arguments. Errors in f go to qt/on-error. Returns f."
+  ([id signal f] (connect! id signal :default f))
+  ([id signal handler-name f]
+   (let [s (signal-name signal)]
+     (id! id)
+     (when-not (ifn? f)
+       (throw (ex-info "jank-qt: handler is not callable" {:id id :signal signal :phase :call})))
+     (qt/gui
+       (fn []
+         (when (neg? (cpp/jqt.typed.signal_arity s))
+           (throw (ex-info (str "jank-qt: " s " is not declared; add (defsignal ...)")
+                           {:id id :signal signal :phase :call})))
+         (if-let [key (clojure.core/get @typed-keys [id signal handler-name])]
+           (swap! typed-handlers assoc-in [key :f] f)
+           (let [key (swap! last-key inc)]
+             (swap! typed-handlers assoc key {:id id :signal signal :name handler-name :f f})
+             (swap! typed-keys assoc [id signal handler-name] key)
+             (try (cpp/jqt.typed.connect_named s (cpp/cast cpp/long id) (cpp/cast cpp/long key))
+                  (catch cpp/std.exception e
+                    (swap! typed-handlers dissoc key)
+                    (swap! typed-keys dissoc [id signal handler-name])
+                    (throw (ex-info (cpp/.what e) {:id id :signal signal :phase :call}))))))))
+     f)))
+
+(defn disconnect!
+  "Remove all typed handlers for signal on id, or only the named one."
+  ([id signal]
+   (qt/gui #(doseq [[[i s] key] @typed-keys :when (and (= i id) (= s signal))] (drop-key! key)))
+   nil)
+  ([id signal handler-name]
+   (qt/gui #(some-> (clojure.core/get @typed-keys [id signal handler-name]) drop-key!))
+   nil))
+
+(defn- forget!
+  "Drop typed handlers of a destroyed object; Qt already disconnected them."
+  [id]
+  (doseq [[[i :as k] key] @typed-keys :when (= i id)]
+    (cpp/jqt.typed.disconnect (cpp/cast cpp/long key))
+    (swap! typed-handlers dissoc key)
+    (swap! typed-keys dissoc k)))
+
+(swap! qt/forget-hooks assoc ::typed #'forget!)

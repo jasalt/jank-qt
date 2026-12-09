@@ -120,7 +120,11 @@
     (true? (f (event-map type-int flat)))
     false))
 
+;; {key (fn [id])}: other namespaces' per-object cleanup on destruction.
+(defonce forget-hooks (atom {}))
+
 (defn forget! [id]
+  (doseq [[_ f] @forget-hooks] (f id))
   (swap! live-handlers dissoc id)
   (swap! event-handlers dissoc id)
   (swap! object-state dissoc id)

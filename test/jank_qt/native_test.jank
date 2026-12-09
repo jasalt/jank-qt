@@ -6,6 +6,11 @@
 
 (n/defnative QHeaderView)
 (n/defnative QFormLayout)
+(n/defsignal QComboBox currentIndexChanged)
+(n/defsignal QComboBox activated [int])
+(n/defsignal QTimer timeout)
+(n/defsignal QObject objectNameChanged)
+(n/defsignal QWidget customContextMenuRequested)
 
 (defn- thrown? [f]
   (try (f) false
@@ -20,6 +25,68 @@
          (swap! failures inc) (println "native test failed:" (or (ex-message e) (pr-str e))) (qt/stop!))
        (catch cpp/std.exception e
          (swap! failures inc) (println "native test failed:" (cpp/.what e)) (qt/stop!))))
+
+(defn- typed-signal-tests [combo]
+  (let [seen (atom [])
+        errors (atom [])
+        reporter @qt/on-error
+        t (qt/make :QTimer {})
+        w (qt/make :QWidget {})]
+    (reset! qt/on-error (fn [e ctx] (swap! errors conj [(ex-message e) (:phase ctx)])))
+    (try
+      ;; Public signal; argument converted by C++ type.
+      (n/connect! combo :QComboBox/current-index-changed #(swap! seen conj [:index %]))
+      (qt/set! combo :current-index 2)
+      (assert (= [[:index 2]] @seen))
+      ;; Replacing the default handler; named handlers alongside.
+      (n/connect! combo :QComboBox/current-index-changed #(swap! seen conj [:replaced %]))
+      (n/connect! combo :QComboBox/current-index-changed :log #(swap! seen conj [:log %]))
+      (reset! seen [])
+      (qt/set! combo :current-index 0)
+      (assert (= [[:replaced 0] [:log 0]] @seen))
+      ;; Disconnect by name, then all.
+      (n/disconnect! combo :QComboBox/current-index-changed :log)
+      (reset! seen [])
+      (qt/set! combo :current-index 1)
+      (assert (= [[:replaced 1]] @seen))
+      (n/disconnect! combo :QComboBox/current-index-changed)
+      (qt/set! combo :current-index 2)
+      (assert (= [[:replaced 1]] @seen))
+      ;; Overloaded signal selected by parameter types.
+      (n/connect! combo :QComboBox/activated #(swap! seen conj [:activated %]))
+      (n/with [c QComboBox combo] (cpp/.activated c (cpp/cast cpp/int 1)))
+      (assert (= [:activated 1] (last @seen)))
+      ;; Private signals: QPrivateSignal tag dropped from the handler's arity.
+      (n/connect! t :QTimer/timeout #(swap! seen conj :timeout))
+      (n/connect! t :QObject/object-name-changed #(swap! seen conj [:name %]))
+      (qt/set! t :object-name "tick")
+      (assert (= [:name "tick"] (last @seen)))
+      ;; Value-type arguments use the shared conversions.
+      (n/connect! w :QWidget/custom-context-menu-requested #(swap! seen conj [:menu %]))
+      (n/with [x QWidget w] (cpp/.customContextMenuRequested x (cpp/cast cpp/QPoint {:x 5 :y 6})))
+      (assert (= [:menu {:x 5 :y 6}] (last @seen)))
+      ;; A throwing handler is reported with :phase :handler, connection kept.
+      (n/connect! combo :QComboBox/current-index-changed (fn [_] (throw (ex-info "typed boom" {}))))
+      (qt/set! combo :current-index 0)
+      (qt/set! combo :current-index 1)
+      (assert (= [["typed boom" :handler] ["typed boom" :handler]] @errors))
+      (n/disconnect! combo :QComboBox/current-index-changed)
+      ;; Undeclared signals, wrong classes and bad names are rejected.
+      (assert (thrown? #(n/connect! combo :QComboBox/highlighted identity)))
+      (assert (thrown? #(n/connect! combo :QTimer/timeout identity)))
+      (assert (thrown? #(n/connect! combo :timeout identity)))
+      ;; A handler with the wrong arity is reported, not a crash.
+      (reset! errors [])
+      (n/connect! combo :QComboBox/current-index-changed (fn [] :no-args))
+      (qt/set! combo :current-index 0)
+      (assert (= [:handler] (mapv second @errors)))
+      (n/disconnect! combo :QComboBox/current-index-changed)
+      ;; Destroying the object drops its typed handlers.
+      (assert (some (fn [[[i]]] (= i t)) @@#'n/typed-keys))
+      (qt/destroy! t)
+      (cpp/jqt.drain_deletes)
+      (assert (not (some (fn [[[i]]] (= i t)) @@#'n/typed-keys)))
+      (finally (reset! qt/on-error reporter)))))
 
 (defn- run-tests [passed]
   (let [w (qt/make :QWidget {:layout :vbox})
@@ -51,6 +118,7 @@
     (assert (thrown? #(n/with [c QComboBox 999999] (cpp/.count c))))
     (let [not-an-id (str "combo")]
       (assert (thrown? #(n/with [c QComboBox not-an-id] (cpp/.count c)))))
+    (typed-signal-tests combo)
     ;; From a worker thread the body runs on the GUI thread; the GUI thread
     ;; must not block on the worker, so the result comes back via later!.
     (future

@@ -82,6 +82,42 @@ difference matters, use a runtime value (`(str "...")`) or
 `cpp/jqt.qstr` and `cpp/jqt.str` remain for code that wants no implicit
 conversion.
 
+## Typed signal connections
+
+`qt/on!` finds signals by name at runtime. `defsignal` and `connect!` check
+them when the code compiles instead, and convert arguments by C++ type:
+
+```clojure
+(n/defsignal QComboBox currentIndexChanged)   ; top level, before use
+(n/defsignal QComboBox activated [int])       ; overload: parameter types
+(n/defsignal QTimer timeout)                  ; private signals work too
+
+(n/connect! combo :QComboBox/current-index-changed #(println "index" %))
+(n/connect! combo :QComboBox/current-index-changed :log #(log! %))  ; named
+(n/disconnect! combo :QComboBox/current-index-changed :log)
+(n/disconnect! combo :QComboBox/current-index-changed)              ; all
+```
+
+- A misspelled signal or wrong parameter list is a compile error at the
+  `defsignal`.
+- Signal names are kebab-case keywords namespaced by the declaring class, as
+  written in `defsignal` (`QObject objectNameChanged` gives
+  `:QObject/object-name-changed`, usable on any QObject).
+- `(connect! id signal f)` replaces the default handler, like `qt/on!`;
+  named handlers sit alongside it. Qt keeps only integers; handlers stay in
+  jank, so re-evaluating `connect!` with a new function never stacks
+  connections.
+- Arguments use the shared conversions (`QPoint` → `{:x :y}`, `QString` →
+  string). Each `defsignal` instantiates C++ for its argument types, so
+  types without a conversion fail to compile at the `defsignal`.
+- Private signals such as `QTimer::timeout` carry a `QPrivateSignal` tag that
+  can't be named outside the class; `defsignal` drops it from the handler's
+  arguments.
+- Handler errors go to `qt/on-error` with `:phase :handler`; the connection
+  stays. Destroying the object drops its handlers.
+- Like `defnative`, `defsignal` compiles C++, so it must be a top-level form
+  ahead of its first `connect!`.
+
 ## Rules
 
 - **Never keep the pointer.** Don't return it, `cpp/box` it or close over it.
