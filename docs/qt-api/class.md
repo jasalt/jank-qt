@@ -56,6 +56,8 @@ form, so everything in that backend's guide still applies.
 - `:slots`, `:methods`: `[{:name :params :handler :result}]`. `:moc` builds
   methods as `Q_INVOKABLE` and needs var handlers (`#'f`). `:result` other
   than `:void` needs `:runtime`.
+- `:on-change`: `:version` (only `:runtime`). A changed shape then creates a
+  new class version instead of throwing.
 
 Names are native identifiers (`"lastValue"`). Qt APIs show them as
 kebab-case keywords (`:last-value`).
@@ -95,12 +97,13 @@ backends differ:
 | | `:generated` | `:moc` | `:runtime` |
 |---|---|---|---|
 | Re-evaluate the same definition | replaces handlers | no-op | returns the existing class |
-| Change the shape | throws; new name or restart | throws; restart | throws; or a new version with `dynamic/define!` and `{:on-change :version}` |
+| Change the shape | throws; new name or restart | throws; restart | throws; or a new version with `:on-change :version` |
 | Existing instances | unchanged | unchanged | keep the old class; recreate them from the new keyword |
 | Class built | at compile time (C++) | at compile time (moc + C++) | when `define!` runs, no compiler |
 
-`defclass` itself doesn't pass `:on-change`, so versioning means calling
-`dynamic/define!` directly. `dynamic/class-of` returns the latest version.
+With `:on-change :version` in a `:runtime` spec, a changed shape creates a
+new class (`:Pad_2`) and `defclass` returns its keyword.
+`dynamic/class-of` returns the latest version.
 Old versions stay allocated and instances are not migrated. Runtime
 subclasses pick up a new base version only when they are redefined.
 

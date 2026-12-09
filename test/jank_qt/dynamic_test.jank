@@ -301,7 +301,15 @@
         o (qt/make k {} w)]
     (assert (= :SpecRuntime k))
     (assert (= {"a" 1} (qt/get o :data)))   ; QVariantMap keys are strings
-    (assert (= 21 (d/invoke! o "scaled(int)" 7)))))
+    (assert (= 21 (d/invoke! o "scaled(int)" 7)))
+    ;; A changed shape with :on-change :version makes a new class version.
+    (let [k2 (cls/defclass SpecRuntime
+               {:backend :runtime :on-change :version
+                :properties [{:name "data" :type :map :default {:a 1}}
+                             {:name "extra" :type :int}]
+                :methods [{:name "scaled" :params [:int] :result :int :handler #'scaled}]})]
+      (assert (= :SpecRuntime_2 k2) (pr-str k2))
+      (assert (= 0 (qt/get (qt/make k2 {} w) :extra))))))
 
 (defn- all-tests [passed]
   (let [w (demo/ui) c @demo/counter]

@@ -47,6 +47,10 @@
     (let [[msg _] (rejects {:backend :moc :overrides {:size-hint 'f}})]
       (assert (re-find #"overrides need :extends" msg) msg))    ; QObject base
     (assert (rejects {:backend :moc :extends :QLabel}))
+    (let [[_ data] (rejects {:backend :moc :on-change :version})]
+      (assert (= [:runtime] (:supported-by data)) (pr-str data)))
+    (assert (rejects {:backend :runtime :on-change :replace}))
+    (assert (nil? (rejects {:backend :runtime :on-change :version})))
     (assert (rejects {:backend :elsewhere}))
     (assert (rejects {:extends :QWidget}))
     (assert (rejects {:backend :moc :fields []}))

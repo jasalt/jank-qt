@@ -24,17 +24,17 @@
   "What each backend can build."
   {:generated {:bases (set (keys @#'widget/base-classes)) :overrides true
                :properties false :signals false :slots false :methods false
-               :types #{} :results #{:void} :runtime-extends false}
+               :types #{} :results #{:void} :runtime-extends false :versions false}
    :moc {:bases (conj (set (keys @#'widget/base-classes)) :QObject) :overrides true
          :properties true :signals true :slots true :methods true
-         :types #{:int :double :bool :string} :results #{:void} :runtime-extends false}
+         :types #{:int :double :bool :string} :results #{:void} :runtime-extends false :versions false}
    :runtime {:bases #{:QObject} :overrides false
              :properties true :signals true :slots true :methods true
              :types #{:int :double :bool :string :variant :list :map :object}
              :results #{:void :int :double :bool :string :variant :list :map :object}
-             :runtime-extends true}})
+             :runtime-extends true :versions true}})
 
-(def ^:private spec-keys #{:backend :extends :overrides :properties :signals :slots :methods})
+(def ^:private spec-keys #{:backend :extends :overrides :properties :signals :slots :methods :on-change})
 
 (defn- fail! [message data]
   (throw (ex-info (str "defclass: " message) data)))
@@ -52,6 +52,7 @@
       (string? ext) (conj ["a runtime class as base" :runtime-extends])
       (nil? ext) (conj ["base :QObject" #(contains? (:bases %) :QObject)])
       (seq (:overrides spec)) (conj ["virtual overrides" :overrides])
+      (contains? spec :on-change) (conj ["versioned shapes (:on-change)" :versions])
       (seq (:properties spec)) (conj ["properties" :properties])
       (seq (:signals spec)) (conj ["signals" :signals])
       (seq (:slots spec)) (conj ["slots" :slots])
@@ -71,6 +72,8 @@
     (doseq [k [:properties :signals :slots :methods]]
       (when-not (vector? (get spec k [])) (fail! (str k " must be a vector") {:class cls})))
     (when-not (map? (get spec :overrides {})) (fail! ":overrides must be a map" {:class cls}))
+    (when-not (contains? #{nil :version} (:on-change spec))
+      (fail! ":on-change must be :version" {:class cls :on-change (:on-change spec)}))
     (when (and (seq (:overrides spec)) (not (widget/base-class (:extends spec))))
       (fail! (str ":overrides need :extends " (str/join " or " (sort (keys @#'widget/base-classes))))
              {:class cls :extends (:extends spec)}))
@@ -137,4 +140,6 @@
                `(do (jank-qt.moc/defqobject ~cls ~@(moc-declarations spec))
                     ~(keyword c)))
       :runtime (do (loaded! cls 'jank-qt.dynamic :runtime)
-                   `(jank-qt.dynamic/define! ~c ~(runtime-spec spec))))))
+                   (if-let [on-change (:on-change spec)]
+                     `(jank-qt.dynamic/define! ~c ~(runtime-spec spec) {:on-change ~on-change})
+                     `(jank-qt.dynamic/define! ~c ~(runtime-spec spec)))))))
