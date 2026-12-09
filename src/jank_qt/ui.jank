@@ -32,10 +32,7 @@
                         :else (fail! "child must be a node vector, a seq of nodes or nil" {:child x})))
           xs))
 
-(defn parse
-  "[class props & children] -> {:class :props :children}. Validates the
-   shape only; classes and properties are checked when built."
-  [node]
+(defn- parse-node [node ids]
   (when-not (and (vector? node) (keyword? (first node)))
     (fail! "node must be [:Class props? & children]" {:node node}))
   (let [[cls & more] node
@@ -51,9 +48,17 @@
                     (and (vector? layout) (#{:vbox :hbox :grid} (first layout))
                          (<= (count layout) 2) (map? (get layout 1 {}))))
         (fail! ":layout must be :vbox, :hbox, :grid or [kind {:spacing :margins}]" {:class cls :layout layout})))
-    {:class cls
-     :props props
-     :children (mapv parse (flatten-children children))}))
+    (when-let [id (:id props)]
+      (when (contains? @ids id) (fail! "duplicate :id" {:id id}))
+      (swap! ids conj id))
+    (let [nodes (if (seq children) (mapv #(parse-node % ids) (flatten-children children)) [])]
+      (when (next nodes)
+        (let [ks (map #(get-in % [:props :key]) (filter #(contains? (:props %) :key) nodes))]
+          (when-not (= (count ks) (count (distinct ks)))
+            (fail! "duplicate :key among siblings" {:keys (vec ks)}))))
+      {:class cls :props props :children nodes})))
+
+(defn parse [node] (parse-node node (atom #{})))
 
 (defn qt-props
   "The props passed to qt/set!."
@@ -87,7 +92,8 @@
    Returns its id."
   [{:keys [class props]} parent]
   (let [layout (layout-kind (:layout props))
-        id (qt/make class (cond-> {} layout (assoc :layout layout)) 0)]
+        id (qt/make class (cond-> {} layout (assoc :layout layout)) 0)
+        complete (atom false)]
     (try
       (configure-layout! id (:layout props))
       (when (pos? parent)
@@ -96,18 +102,11 @@
       (qt/set! id (qt-props props))
       ;; Under one key, so mount! re-renders replace these handlers.
       (doseq [[signal f] (:on props)] (qt/on! id signal ::on f))
+      (reset! complete true)
       id
-      (catch cpp/jank.runtime.object_ref e
-        (qt/destroy! id)
-        (throw e)))))
+      (finally (when-not @complete (qt/destroy! id))))))
 
-(defn- build-node! [node parent ids]
-  (let [id (create! node parent)]
-    (when-let [k (get-in node [:props :id])]
-      (when (contains? @ids k) (fail! "duplicate :id" {:id k}))
-      (swap! ids assoc k id))
-    (doseq [child (:children node)] (build-node! child id ids))
-    id))
+(declare create-tree!)
 
 (defn build
   "Create the widget tree described by node under parent (optional).
@@ -118,16 +117,8 @@
    (let [tree (parse node)]
      (qt/gui
        #(let [ids (atom {})
-              root (atom nil)]
-          (try
-            (let [r (create! tree (or parent 0))]
-              (reset! root r)
-              (when-let [k (get-in tree [:props :id])] (swap! ids assoc k r))
-              (doseq [child (:children tree)] (build-node! child r ids))
-              {:root r :ids @ids})
-            (catch cpp/jank.runtime.object_ref e
-              (when @root (qt/destroy! @root))
-              (throw e))))))))
+              r (create-tree! tree (or parent 0) ids)]
+          {:root (:id r) :ids @ids})))))
 
 ;; --- mount!: reconciliation (see the ADR).
 ;;
@@ -149,16 +140,15 @@
                 [class :pos n])))
           nodes)))
 
-(defn- check-keys! [nodes]
-  (let [ks (keep #(get-in % [:props :key]) nodes)]
-    (when-not (= (count ks) (count (distinct ks)))
-      (fail! "duplicate :key among siblings" {:keys (vec ks)}))))
-
 (defn- create-tree! [node parent ids]
-  (let [id (create! node parent)]
-    (when-let [k (get-in node [:props :id])] (swap! ids assoc k id))
-    (assoc node :id id
-                :children (mapv #(create-tree! % id ids) (:children node)))))
+  (let [id (create! node parent)
+        complete (atom false)]
+    (try
+      (when-let [k (get-in node [:props :id])] (swap! ids assoc k id))
+      (let [tree (assoc node :id id :children (mapv #(create-tree! % id ids) (:children node)))]
+        (reset! complete true)
+        tree)
+      (finally (when-not @complete (qt/destroy! id))))))
 
 (defn- update-props-changed! [id old new]
   (let [old-qt (qt-props old) new-qt (qt-props new)
@@ -182,7 +172,6 @@
 (declare reconcile! render!)
 
 (defn- reconcile-children! [id old-children new-children ids stats]
-  (check-keys! new-children)
   (let [old-keys (node-key old-children)
         old-by-key (zipmap old-keys old-children)
         new-keys (node-key new-children)
@@ -230,7 +219,7 @@
   ([parent view] (mount! parent view {}))
   ([parent view opts]
    (let [m {:view view :parent (or parent 0) :watch (vec (:watch opts))
-            :tree (atom nil) :ids (atom {}) :queued (atom false)
+            :tree (atom nil) :dirty (atom false) :ids (atom {}) :queued (atom false)
             :stats (atom {:renders 0 :created 0 :destroyed 0 :moved 0})}
          schedule (fn [_ _ old new]
                     (when (and (not= old new) (compare-and-set! (:queued m) false true))
@@ -259,11 +248,18 @@
            new (parse ((:view m)))
            ids (atom {})]
        (when-not old (fail! "mount was unmounted" {}))
-       (if (= (node-key [old]) (node-key [new]))
-         (reset! (:tree m) (reconcile! old new ids (:stats m)))
+       (if (and (not @(:dirty m)) (= (node-key [old]) (node-key [new])))
+         (do (reset! (:dirty m) true)
+             (reset! (:tree m) (reconcile! old new ids (:stats m))))
          (let [tree (create-tree! new (:parent m) ids)]
+           (when (and (zero? (:parent m))
+                      (contains? (:props (qt/describe (:id old))) :visible)
+                      (qt/get (:id old) :visible)
+                      (contains? (:props (qt/describe (:id tree))) :visible))
+             (qt/show! (:id tree)))
            (qt/destroy! (:id old))
            (reset! (:tree m) tree)))
+       (reset! (:dirty m) false)
        (reset! (:ids m) @ids)
        (swap! (:stats m) update :renders inc)
        nil)))

@@ -40,6 +40,9 @@ inline int top_levels() {
     (qt/destroy! root))
   ;; Errors: nothing created stays alive.
   (let [before (cpp/jqt_ui_test.top_levels)]
+    (check "failed initial mount" (rejects? #(ui/mount! nil (fn [] [:QWidget [:NoSuchClass]]))))
+    (check "duplicate mount id" (rejects? #(ui/mount! nil (fn [] [:QWidget [:QLabel {:id :a}] [:QLabel {:id :a}]]))))
+    (check "duplicate mount key" (rejects? #(ui/mount! nil (fn [] [:QWidget [:QLabel {:key :a}] [:QLabel {:key :a}]]))))
     (check "bad class rejected" (rejects? #(ui/build [:QWidget {:layout :vbox} [:QLabel] [:NoSuchClass]])))
     (check "bad prop rejected" (rejects? #(ui/build [:QWidget {:layout :vbox} [:QLabel {:textt "x"}]])))
     (check "bad node rejected" (rejects? #(ui/build [:QWidget "text"])))
@@ -60,6 +63,16 @@ inline int top_levels() {
        [:QLabel {:key item :text item :id (keyword item)}])]))
 
 (defn- mount-tests []
+  (let [initial [:QWidget {:layout :vbox} [:QLabel {:id :l :text "old"}]]
+        tree (atom initial) m (ui/mount! nil #(deref tree)) old (ui/root m)]
+    (reset! tree [:QWidget {:layout :vbox} [:QLabel {:id :l :text "changed"}] [:QLabel {:key :new}] [:NoSuchClass]])
+    (check "partial render rejected" (rejects? #(ui/render! m)))
+    (reset! tree initial)
+    (ui/render! m)
+    (check "dirty root replaced" (not= old (ui/root m)))
+    (check "retry restores text" (= "old" (qt/get (:l (ui/ids m)) :text)))
+    (check "retry restores children" (= 1 (count (filter #(= "QLabel" (:class (qt/info %))) (qt/children (ui/root m))))))
+    (ui/unmount! m))
   (let [state (atom {:title "Todo" :items ["a" "b" "c"]})
         m (ui/mount! nil #(todo-view state) {:watch [state]})
         ids (ui/ids m)

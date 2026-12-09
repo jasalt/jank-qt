@@ -75,7 +75,10 @@ for that build is destroyed first.
 - `:on` handlers are replaced on each render, never stacked. Handlers added
   with `qt/on!` under your own keys are left alone.
 - A throwing view goes to `qt/on-error` with `:phase :render`, and the tree
-  keeps its last good state.
+  keeps its last good state. Invalid duplicate IDs or sibling keys are also
+  rejected before mutation. If applying a valid description fails after Qt
+  was modified, the next successful render replaces the root. Re-read
+  `ui/root` and `ui/ids`; Qt-local state is not preserved on that recovery.
 - For widget-owned background work, pass `{:owner id}` to `task/start!`. The
   task is cancelled when a render removes the widget.
 

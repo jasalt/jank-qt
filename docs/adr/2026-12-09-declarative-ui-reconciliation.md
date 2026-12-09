@@ -119,6 +119,15 @@ converges it.
 - Item views (`QListView` rows): use models
   ([model guide](../qt-api/model.md)).
 
+## Amendment: failed reconciliation (2026-12-09)
+
+Parsing rejects duplicate sibling keys and tree-wide IDs before touching Qt.
+A view or parse failure leaves the mounted tree alone. Failure during the
+apply step can instead leave partial Qt effects. Rather than diff against
+stale bookkeeping, the mount marks itself dirty and replaces its root on the
+next successful render. Widget identity and local state are not preserved in
+this recovery case. Construction failures dispose of partial new roots.
+
 ## Alternatives considered
 
 - **Diff against live Qt values:** rejected. It would overwrite user edits on
