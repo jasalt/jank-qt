@@ -30,6 +30,7 @@ check smoke-test '^\{:pass [0-9]+, :fail 0\}$'
 check moc-test '^moc signal and var redefinition passed$'
 check qobject-test '^defqobject properties, signals, slots and live vars passed$'
 check class-test '^defclass backends passed$'
+check ui-test '^declarative ui build and mount passed$'
 # Opt-in: requires private headers matching the installed Qt version.
 if [[ ${JQT_TEST_DYNAMIC:-0} == 1 ]]; then
   JQT_MOC=/nonexistent/moc check dynamic-test '^dynamic moc-free properties, signals, methods and versions passed$'

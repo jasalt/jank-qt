@@ -1,0 +1,139 @@
+(ns jank-qt.ui-test
+  "jank-qt.ui: build and mount! (reconciliation contract in the ADR)."
+  (:require [jank-qt.core :as qt]
+            [jank-qt.ui :as ui])
+  (:include "jank_qt/kernel.hpp" "cstdlib"))
+
+(cpp/raw "#include <QAbstractButton>
+#include <QApplication>
+namespace jqt_ui_test {
+inline void click(long long id) { qobject_cast<QAbstractButton *>(jqt::object(id))->click(); }
+inline int top_levels() {
+  jqt::drain_deletes();
+  return static_cast<int>(QApplication::topLevelWidgets().size()); } }")
+
+(defonce failures (atom []))
+(defn- check [label ok] (when-not ok (swap! failures conj label)))
+(defn- rejects? [f] (try (f) false (catch cpp/jank.runtime.object_ref _ true)))
+
+(defn- build-tests [next]
+  (let [clicks (atom 0)
+        {:keys [root ids]} (ui/build
+                             [:QWidget {:layout [:vbox {:spacing 3 :margins 2}] :id :root}
+                              [:QLabel {:text "Name" :id :label}]
+                              (for [i (range 3)] [:QPushButton {:text (str "b" i) :id (keyword (str "b" i))
+                                                                :on {:clicked (fn [& _] (swap! clicks inc))}}])
+                              nil
+                              [:QWidget {:layout :grid :id :grid}
+                               [:QLabel {:text "cell" :cell [1 2] :id :cell}]
+                               [:QLabel {:text "span" :cell [0 0 1 3]}]]])]
+    (check "build root id" (= root (:root ids)))
+    (check "build ids" (= #{:root :label :b0 :b1 :b2 :grid :cell} (set (keys ids))))
+    (check "build props" (= "Name" (qt/get (:label ids) :text)))
+    (check "build parent" (= 5 (count (filter #(not= "QVBoxLayout" (:class (qt/info %))) (qt/children root)))))
+    (cpp/jqt_ui_test.click (:b1 ids))
+    (check "build :on" (= 1 @clicks))
+    (check "build layout order" (= [0 1 2 3 4] (mapv #(cpp/jqt.layout_index root %)
+                                                  (concat [(:label ids)] (map ids [:b0 :b1 :b2])
+                                                          [(:grid ids)]))))
+    (check "build grid cell" (<= 0 (cpp/jqt.layout_index (:grid ids) (:cell ids))))
+    (qt/destroy! root))
+  ;; Errors: nothing created stays alive.
+  (let [before (cpp/jqt_ui_test.top_levels)]
+    (check "bad class rejected" (rejects? #(ui/build [:QWidget {:layout :vbox} [:QLabel] [:NoSuchClass]])))
+    (check "bad prop rejected" (rejects? #(ui/build [:QWidget {:layout :vbox} [:QLabel {:textt "x"}]])))
+    (check "bad node rejected" (rejects? #(ui/build [:QWidget "text"])))
+    (check "bad layout rejected" (rejects? #(ui/build [:QWidget {:layout :flow}])))
+    (check "duplicate id rejected" (rejects? #(ui/build [:QWidget {:layout :vbox} [:QLabel {:id :a}] [:QLabel {:id :a}]])))
+    (qt/later! 0 (fn []
+                        (check "failed builds leave nothing behind"
+                               (= before (cpp/jqt_ui_test.top_levels)))
+                        (next)))))
+
+(defn- todo-view [state]
+  (let [{:keys [items title extra boom]} @state]
+    (when boom (throw (ex-info "view failed" {})))
+    [:QWidget {:layout :vbox :id :root}
+     [:QLabel (cond-> {:text title :id :title} extra (assoc :tool-tip extra))]
+     [:QLineEdit {:id :input}]
+     (for [item items]
+       [:QLabel {:key item :text item :id (keyword item)}])]))
+
+(defn- mount-tests []
+  (let [state (atom {:title "Todo" :items ["a" "b" "c"]})
+        m (ui/mount! nil #(todo-view state) {:watch [state]})
+        ids (ui/ids m)
+        input (:input ids)
+        b (:b ids)]
+    (check "mount ids" (= "b" (qt/get b :text)))
+    ;; Qt-local state survives renders that don't mention it.
+    (qt/set! input :text "typed")
+    (swap! state assoc :title "Todo!")
+    (ui/render! m)
+    (check "prop updated" (= "Todo!" (qt/get (:title (ui/ids m)) :text)))
+    (check "local state kept" (= "typed" (qt/get input :text)))
+    (check "same input object" (= input (:input (ui/ids m))))
+    ;; Keyed reorder moves objects instead of recreating them.
+    (swap! state assoc :items ["c" "a" "b"])
+    (ui/render! m)
+    (let [ids2 (ui/ids m) root (ui/root m)]
+      (check "keyed identity" (= b (:b ids2)))
+      (check "keyed order" (= [2 3 4] (mapv #(cpp/jqt.layout_index root (ids2 %)) [:c :a :b])))
+      (check "no creates on reorder" (= 0 (:created (ui/stats m)))))
+    ;; Removal and insertion.
+    (swap! state assoc :items ["c" "d"])
+    (ui/render! m)
+    (check "removed from layout" (= -1 (cpp/jqt.layout_index (ui/root m) b)))
+    (qt/later! 0 (fn [] (check "removed" (not (qt/alive? b)))))
+    (check "created" (= 1 (:created (ui/stats m))))
+    ;; Omitted = leave as is; nil = reset.
+    (swap! state assoc :extra "tip")
+    (ui/render! m)
+    (check "tooltip set" (= "tip" (qt/get (:title (ui/ids m)) :tool-tip)))
+    (swap! state dissoc :extra)
+    (ui/render! m)
+    (check "omitted prop left" (= "tip" (qt/get (:title (ui/ids m)) :tool-tip)))
+    m))
+
+(defn- handler-tests [next]
+  (let [n (atom 0) seen (atom [])
+        m (ui/mount! nil (fn [] [:QPushButton {:text "x" :on {:clicked (let [k @n] (fn [] (swap! seen conj k)))}}]))
+        btn (ui/root m)]
+    (dotimes [_ 3] (swap! n inc) (ui/render! m))
+    (cpp/jqt_ui_test.click btn)
+    (check "handler swapped, not stacked" (= [3] @seen))
+    (ui/unmount! m)
+    (qt/later! 0 (fn [] (check "unmount destroys" (not (qt/alive? btn))) (next)))))
+
+(defn- watch-tests [m next]
+  (let [state-before (ui/stats m)]
+    ;; Three changes in one turn: one render.
+    (let [s (-> m :watch first)]
+      (swap! s assoc :title "1") (swap! s assoc :title "2") (swap! s assoc :title "3"))
+    (qt/later! 20
+      (fn []
+        (check "coalesced render" (= (inc (:renders state-before)) (:renders (ui/stats m))))
+        (check "watched render" (= "3" (qt/get (:title (ui/ids m)) :text)))
+        ;; A failing view is reported and the tree stays.
+        (let [reporter @qt/on-error errors (atom [])]
+          (reset! qt/on-error (fn [e ctx] (swap! errors conj (:phase ctx))))
+          (swap! (-> m :watch first) assoc :boom true)
+          (qt/later! 20
+            (fn []
+              (reset! qt/on-error reporter)
+              (check "render error reported" (= [:render] @errors))
+              (check "tree survives a failed render" (qt/alive? (ui/root m)))
+              (ui/unmount! m)
+              (next))))))))
+
+(defn -main [& _]
+  (qt/run!
+    (fn []
+      (build-tests
+        (fn []
+          (let [m (mount-tests)]
+            (handler-tests (fn [] (watch-tests m (fn [] (qt/later! 10 qt/stop!)))))))))
+    {:on-error :print})
+  (if (seq @failures)
+    (do (println "ui test failed:" (pr-str @failures)) (cpp/exit 1))
+    (println "declarative ui build and mount passed")))
