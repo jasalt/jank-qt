@@ -63,6 +63,18 @@ static_assert(std::is_same_v<decltype(jqt::res::get<QByteArray>(std::declval<jqt
         jobs (mapv (fn [_] (future @gate (r/release! img))) (range 8))]
     (deliver gate true)
     (check "one release wins" 1 (count (filter true? (mapv deref jobs)))))
+  ;; Reads racing release! either see the image or report it released.
+  (let [outcomes (atom #{})]
+    (dotimes [_ 100]
+      (let [img (r/image 32 32 "#336699")
+            readers (mapv (fn [_] (future (dotimes [_ 20]
+                                            (swap! outcomes conj
+                                                   (or (thrown-message #(r/pixel img 1 1)) :read)))))
+                          (range 4))]
+        (r/release! img)
+        (run! deref readers)))
+    (check "reads racing release" true
+           (every? #{:read "jank-qt: jank-qt/QImage was released"} @outcomes)))
   ;; Unreachable handles are freed by the GC; reachable ones survive.
   (r/collect!)
   (let [kept (r/image 2 2 "#00ff00")
