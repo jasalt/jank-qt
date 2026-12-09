@@ -86,7 +86,7 @@ Users can currently meet `jank.runtime.object_ref` (ex-info),
 **Decision:**
 - Every public entry point throws ex-info. Native exceptions are translated at
   the layer boundary.
-- Common keys: `:id :class :property :signal :method :phase`. `:phase` is one
+- Common keys: `:id :class :prop :signal :method :phase`. `:phase` is one
   of `:convert`, `:call`, `:handler`, `:override` or `:task`.
 - Handler and override exceptions never unwind through Qt. They are reported
   through `on-error` with the same keys.
