@@ -255,11 +255,15 @@
        ;; jank's catch :default does not bind the exception; catch both kinds.
        (catch cpp/jank.runtime.object_ref e
          (swap! failures inc)
-         (println "dynamic test failed:" (or (ex-message e) (pr-str e)))
+         (println "dynamic test failed:" (or (ex-message e) (pr-str e)) (pr-str (ex-data e)))
          (qt/stop!))
        (catch cpp/std.exception e
          (swap! failures inc)
          (println "dynamic test failed:" (cpp/.what e))
+         (qt/stop!))
+       (catch cpp/jank.error_ref _
+         (swap! failures inc)
+         (println "dynamic test failed: jank runtime error")
          (qt/stop!))))
 
 (defn- demo-tests []
