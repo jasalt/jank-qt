@@ -25,6 +25,17 @@ inline jqt::object_ref value(long long id, int row) {
    :close-event (fn [id _] (not (qt/state id :veto)))
    :resize-event (fn [id e] (swap! (qt/state id :seen) conj (select-keys e [:type :width])))})
 
+(defn minimum-hint [_id] {:width 30 :height 10})
+
+;; Re-evaluating a defwidget (REPL, require :reload) with the same base and
+;; override set only replaces handlers (E3): here :minimum-size-hint.
+(w/defwidget TestPanel :QWidget
+  {:size-hint #'hint
+   :minimum-size-hint #'minimum-hint
+   :mouse-press-event (fn [id e] (swap! (qt/state id :seen) conj e) true)
+   :close-event (fn [id _] (not (qt/state id :veto)))
+   :resize-event (fn [id e] (swap! (qt/state id :seen) conj (select-keys e [:type :width])))})
+
 (def items ["a" "b"])
 
 (w/defwidget TestList :QAbstractListModel
@@ -44,6 +55,10 @@ inline bool unready_falls_back() {
        (catch cpp/std.exception _ true)))
 
 (defn- spec-tests []
+  ;; A different override set under a compiled name is refused up front.
+  (let [shape w/check-shape!]
+    (assert (thrown? #(shape 'TestPanel :QWidget [:size-hint])))
+    (assert (thrown? #(shape 'TestList :QWidget [:row-count :data]))))
   (let [check @#'w/check-spec!]
     (assert (thrown? #(check 'Bad :QLabel {})))                   ; base not supported
     (assert (thrown? #(check 'Bad :QWidget {:nope identity})))    ; unknown override
@@ -64,7 +79,9 @@ inline bool unready_falls_back() {
       (qt/swap-state! p assoc :seen seen)
       ;; Converted results; :default uses the base implementation.
       (assert (= {:width 120 :height 40} (qt/get p :size-hint)))
-      (assert (map? (qt/get p :minimum-size-hint)))
+      (assert (= {:width 30 :height 10} (qt/get p :minimum-size-hint)))
+      (w/set-handlers! 'TestPanel {:minimum-size-hint (fn [_] :default)})
+      (assert (not= {:width 30 :height 10} (qt/get p :minimum-size-hint)))
       ;; Vars are live.
       (with-redefs [hint (fn [_] {:width 7 :height 8})]
         (assert (= {:width 7 :height 8} (qt/get p :size-hint))))

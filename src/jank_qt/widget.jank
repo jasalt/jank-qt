@@ -119,6 +119,7 @@
   (let [c (name cls) b (:cpp (base-classes base))
         ctor (last (str/split b #"::"))]
     (str "#include \"jank_qt/widget.hpp\"\n#include <" (:header (base-classes base)) ">\n"
+         "#ifndef JQT_WIDGET_" c "\n#define JQT_WIDGET_" c "\n"
          "class " c " final : public " b " {\npublic:\n"
          "  using " b "::" ctor ";\n"
          "  bool jqt_ready{};\n"
@@ -131,7 +132,28 @@
                            "\n")))
          "};\n"
          "namespace jqt_widget_generated { inline bool const " c "_registered = "
-         "jqt_widget::register_generated<" c ">(\"" c "\"); }\n")))
+         "jqt_widget::register_generated<" c ">(\"" c "\"); }\n#endif\n")))
+
+;; Class name -> [base override-keys] compiled in this process. Re-evaluating
+;; a defwidget (REPL, require :reload) with the same shape only replaces the
+;; handlers; a different shape can't redefine the C++ class.
+(defonce ^:private compiled (atom {}))
+
+(defn check-shape!
+  "Record cls's base and override keys; throw if cls was compiled with a
+   different shape. Runs at macro expansion and, through the expansion, at
+   load time, so AOT binaries know their classes too."
+  [cls base ks]
+  (let [c (name cls) shape [base (set ks)]]
+    (when-let [old (clojure.core/get @compiled c)]
+      (when (not= old shape)
+        (throw (ex-info (str "jank-qt: " c " is already compiled with base " (first old)
+                             " and overrides " (sort (second old))
+                             "; a C++ class can't change in a running process."
+                             " Use a new class name or restart.")
+                        {:class c :compiled (first old) :overrides (second old)
+                         :requested-base base :requested-overrides (set ks)}))))
+    (swap! compiled assoc c shape)))
 
 (defmacro defwidget
   "Generate a C++ subclass of base whose virtual functions call jank:
@@ -149,8 +171,10 @@
    redefined with a different override set: use a new name."
   [cls base specs]
   (check-spec! cls base specs)
+  (check-shape! cls base (keys specs))
   (let [c (name cls)]
     `(do (cpp/raw ~(cpp-source cls base (keys specs)))
+         (check-shape! ~c ~base ~(vec (keys specs)))
          (install! ~c ~specs)
          ~c)))
 
