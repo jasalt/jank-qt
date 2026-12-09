@@ -330,6 +330,31 @@ conversions can't add cost unnoticed:
 | B6 | `QString` and container conversion, implicit vs explicit |
 | B7 | Reconciling a 1k-node tree (phase 5) |
 
+`./run bench` runs B1–B6 (`./run bench B2 B5` for some). Baseline on the
+development machine (offscreen Qt, AOT `-O2`), 2026-12-09:
+
+| Case | Per call |
+|------|----------|
+| B1 `qt/get` / `qt/set!` | 20 µs / 21 µs |
+| B1 `native/with` getter / setter | 0.06 µs / 0.15 µs |
+| B2 100 × `qt/set!` vs `batch!`, GUI thread | 2.0 ms vs 2.2 ms |
+| B2 the same from a worker thread | 107 ms vs 3.0 ms |
+| B3 signal to `qt/on!` vs typed `connect!` | 0.9 µs vs 1.2 µs |
+| B4 `data` for 10k rows | 55 ms |
+| B5 10k polylines: jank paint vs the same in C++ | 490 ms vs 430 ms (validation 16 ms) |
+| B6 2000-char string, implicit vs explicit | 4.2 µs vs 4.5 µs |
+| B6 1000-string vector | 190 µs |
+
+Readings:
+- Reflective property access costs ~20 µs (name lookup and metadata), about
+  100× `native/with`. Fine for UI code, not for loops.
+- `batch!` only pays off across threads (35× there); on the GUI thread there
+  is no round trip to save.
+- Typed signals are not faster than `qt/on!`; their value is compile-time
+  checking.
+- Paint time is dominated by Qt's antialiased raster drawing; jank adds ~12%.
+- Implicit conversion costs the same as the explicit escapes.
+
 Hot paths (paint, model `data`) keep explicit, scoped C++ computation.
 Implicit conversion is for ergonomics, not for inner loops.
 
@@ -347,7 +372,7 @@ Implicit conversion is for ergonomics, not for inner loops.
 |-------|------|--------|
 | 0 | Contracts ADR | done ([ADR](adr/2026-12-09-jank-native-api-contracts.md)); error `:phase` done |
 | 1 | Conversions and native resources | value conversions done; E1 and E2 (native resources) open |
-| 2 | Typed interop | done except benchmark B2 |
+| 2 | Typed interop | done; B1–B6 baselines recorded (B7 waits for phase 5) |
 | 3a | Curated overrides | done: [`defwidget`](qt-api/widget.md), paint and model migrated |
 | 3b | Unified class DSL | planned; E4 open |
 | 4 | Tasks | proposal in [threads](qt-api/threads.md) |
