@@ -1,0 +1,204 @@
+(ns jank-qt.task
+  "Background work with results on the GUI thread (docs/qt-api/threads.md).
+
+   start!  one job: progress, a result or an error, cancellation.
+   worker  a long-running producer whose values arrive in batches.
+   latest  a slot where a new run cancels the previous one (searches, loads).
+   pmapv   parallel map, for use inside a task.
+
+   Callbacks always run on the GUI thread. Deliveries are coalesced: at most
+   one progress job and one worker flush are queued at a time, so producers
+   can't flood the event queue. After cancel! no callback runs. Errors without
+   an :on-error callback go to qt/on-error with :phase :task. Passing :owner
+   (an object id) cancels the task when that object is destroyed."
+  (:refer-clojure :exclude [run!])
+  (:require [jank-qt.core :as qt])
+  (:include "jank_qt/kernel.hpp" "QThread" "unistd.h"))
+
+(defonce ^:private last-id (atom 0))
+(defonce ^:private by-owner (atom {}))  ; owner id -> #{task}
+
+(defn- capture
+  "Run f; return [:ok value] or [:error ex-info], whatever was thrown."
+  [f]
+  (try [:ok (f)]
+       (catch cpp/jank.runtime.object_ref e
+         [:error (if (ex-message e) e (ex-info (pr-str e) {:thrown e}))])
+       (catch cpp/std.exception e
+         [:error (ex-info (cpp/.what e) {:kind :exception})])
+       (catch cpp/jank.error_ref _
+         [:error (ex-info "jank runtime error" {:kind :error})])))
+
+(defn- report!
+  "An error no :on-error callback handled. Under {:on-error :quit} this
+   rethrows, which stops run!."
+  [t e]
+  (when-not (qt/callback-error! e "value" (or (ex-message e) "task error")
+                                (str "task " (:id t)) 0 "task")
+    (throw e)))
+
+(defn- live? [t] (= :running @(:status t)))
+;; Outcome callbacks still run after the status leaves :running; only
+;; cancellation silences a task.
+(defn- silenced? [t] (= :cancelled @(:status t)))
+
+(defn- deliver!
+  "Run callback k of task t on the GUI thread, unless t was cancelled."
+  [t k & args]
+  (qt/later! 0
+    (fn []
+      (when (or (not (silenced? t)) (= k :on-finished))
+        (when-let [f (get (:opts t) k)]
+          (let [[r v] (capture #(apply f args))]
+            (when (= :error r) (report! t (ex-info (or (ex-message v) "task callback error")
+                                                  (assoc (or (ex-data v) {}) :phase :task :callback k))))))))))
+
+(defn- finish! [t status]
+  ;; Only the first transition out of :running counts.
+  (let [[old _] (swap-vals! (:status t) #(if (= :running %) status %))]
+    (when-let [owner (:owner (:opts t))]
+      (swap! by-owner update owner disj t))
+    (= :running old)))
+
+(defn cancel!
+  "Cancel t (a task or worker). No callback runs afterwards, even if the work
+   function ignores cancelled?. Returns true if t was running."
+  [t]
+  (finish! t :cancelled))
+
+(defn status
+  "One of :running :done :failed :cancelled."
+  [t]
+  @(:status t))
+
+(defn cancelled? [t] (= :cancelled (status t)))
+
+;; Owned tasks are cancelled when their owner object is destroyed.
+(swap! qt/forget-hooks assoc ::owned
+       (fn [id]
+         (doseq [t (get @by-owner id)] (cancel! t))
+         (swap! by-owner dissoc id)))
+
+(defn- make-task [opts]
+  (let [t {:id (swap! last-id inc)
+           :status (atom :running)
+           :opts opts}]
+    (when-let [owner (:owner opts)]
+      (when-not (qt/alive? owner)
+        (throw (ex-info "jank-qt.task: owner is not alive" {:owner owner})))
+      (swap! by-owner update owner (fnil conj #{}) t))
+    t))
+
+(defn- coalescer
+  "A function that hands the latest value to deliver on the GUI thread. Only
+   one delivery is queued at a time; values arriving meanwhile replace the
+   pending one."
+  [t k]
+  (let [slot (atom nil) queued (atom false)]
+    (fn [v]
+      (reset! slot v)
+      (when (compare-and-set! queued false true)
+        (qt/later! 0
+          (fn []
+            (reset! queued false)
+            (let [v @slot]
+              (when (and (not (silenced? t)) (some? v))
+                (reset! slot nil)
+                (when-let [f (get (:opts t) k)]
+                  (let [[r e] (capture #(apply f v))]
+                    (when (= :error r) (report! t e))))))))))))
+
+(defn- run-work!
+  "Run (work ctx) in a future and deliver its outcome to t's callbacks."
+  [t work ctx]
+  (future
+    (let [[r v] (capture #(work ctx))]
+      (if (= :ok r)
+        (when (finish! t :done) (deliver! t :on-done v))
+        (when (finish! t :failed)
+          (if (:on-error (:opts t))
+            (deliver! t :on-error v)
+            (qt/later! 0 #(report! t (ex-info (or (ex-message v) "task failed")
+                                              (assoc (or (ex-data v) {}) :phase :task :task (:id t))))))))
+      (deliver! t :on-finished (status t)))))
+
+(defn start!
+  "Run (work ctx) in a future. ctx has :cancelled? (fn []) and
+   :progress! (fn [& args]). opts, all optional, called on the GUI thread:
+   :on-progress (fn [& args])  latest progress only; never floods
+   :on-done     (fn [result])
+   :on-error    (fn [ex])       default: qt/on-error with :phase :task
+   :on-finished (fn [status])   always last, also after cancel!
+   :owner       object id       cancel when it is destroyed
+   Returns the task."
+  ([work] (start! work {}))
+  ([work opts]
+   (let [t (make-task opts)
+         progress (coalescer t :on-progress)]
+     (run-work! t work {:cancelled? #(not (live? t))
+                        :progress! (fn [& args] (when (live? t) (progress (vec args))) nil)})
+     t)))
+
+(defn worker
+  "Run (produce ctx) in a future until it returns or is cancelled. ctx has
+   :cancelled? and :emit! (fn [value]). :on-event receives a vector of all
+   values emitted since the previous delivery, in order; one delivery is
+   queued at a time. :max-buffered (default 10000) bounds the buffer: emit!
+   waits while it is full, so a fast producer slows down instead of growing
+   memory. Other opts as start!."
+  ([produce] (worker produce {}))
+  ([produce opts]
+   (let [t (make-task opts)
+         limit (or (:max-buffered opts) 10000)
+         buffer (atom [])
+         queued (atom false)
+         flush (fn []
+                 (reset! queued false)
+                 (let [[batch _] (swap-vals! buffer (constantly []))]
+                   (when (and (not (silenced? t)) (seq batch))
+                     (when-let [f (:on-event opts)]
+                       (let [[r e] (capture #(f batch))]
+                         (when (= :error r) (report! t e)))))))
+         emit! (fn [v]
+                 (loop []
+                   (when (and (live? t) (>= (count @buffer) limit))
+                     (cpp/usleep 500)
+                     (recur)))
+                 (when (live? t)
+                   (swap! buffer conj v)
+                   (when (compare-and-set! queued false true)
+                     (qt/later! 0 flush)))
+                 nil)]
+     (run-work! t produce {:cancelled? #(not (live? t)) :emit! emit!})
+     t)))
+
+(defn latest
+  "A slot for \"latest result wins\" work such as searches. Each run! on it
+   cancels the previous task, so callbacks only ever come from the newest
+   run."
+  []
+  (atom nil))
+
+(defn run!
+  "Cancel slot's current task and start! a new one. Returns the task."
+  ([slot work] (run! slot work {}))
+  ([slot work opts]
+   (let [t (start! work opts)
+         [old _] (swap-vals! slot (constantly t))]
+     (when old (cancel! old))
+     t)))
+
+(defn pmapv
+  "Map f over coll in parallel futures, one chunk per core (or :chunks),
+   and return the results in order. Blocks: call it inside a task, never on
+   the GUI thread."
+  ([f coll] (pmapv f coll {}))
+  ([f coll {:keys [chunks]}]
+   (when (cpp/jqt.on_gui_thread)
+     (throw (ex-info "jank-qt.task/pmapv blocks; call it inside a task" {})))
+   (let [v (vec coll)
+         n (max 1 (or chunks (cpp/QThread.idealThreadCount)))
+         size (max 1 (quot (+ (count v) (dec n)) n))]
+     (->> (partition-all size v)
+          (mapv (fn [part] (future (mapv f part))))
+          (into [] (mapcat deref))))))

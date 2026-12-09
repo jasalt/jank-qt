@@ -1,0 +1,189 @@
+(ns jank-qt.task-test
+  "jank-qt.task: GUI-thread delivery, progress coalescing, bounded workers,
+   cancellation, latest-wins slots, owner disposal and error routing."
+  (:require [jank-qt.core :as qt]
+            [jank-qt.task :as task])
+  (:include "jank_qt/kernel.hpp" "cstdlib" "unistd.h"))
+
+(defonce failures (atom []))
+
+(defn- check [label ok]
+  (when-not ok (swap! failures conj label)))
+
+(defn- on-gui? [] (cpp/jqt.on_gui_thread))
+
+(defn- wait-until
+  "Run steps on the GUI thread: poll (ready?) every 10 ms, then call then.
+   Gives up after ms, recording label as failed."
+  [label ms ready? then]
+  (let [deadline (+ (#'clojure.core/current-time) (* ms 1000000.0))]
+    (letfn [(poll []
+              (cond (ready?) (then)
+                    (> (#'clojure.core/current-time) deadline)
+                    (do (swap! failures conj (str label " (timed out)")) (then))
+                    :else (qt/later! 10 poll)))]
+      (poll))))
+
+(defn- sleep-ms [ms] (cpp/usleep (cpp/cast cpp/int (* 1000 ms))))
+
+;; Each test takes a continuation, so the GUI thread stays free while tasks
+;; deliver.
+
+
+
+(defn- result-test [next]
+  (let [seen (atom {})]
+    (task/start! (fn [{:keys [progress!]}]
+                   (dotimes [i 5000] (progress! i 5000))
+                   (reduce + (range 100)))
+                 {:on-progress (fn [i n] (swap! seen update :progress (fnil conj []) [i n (on-gui?)]))
+                  :on-done (fn [v] (swap! seen assoc :done [v (on-gui?)]))
+                  :on-finished (fn [s] (swap! seen assoc :finished s))})
+    (wait-until "result" 5000 #(:finished @seen)
+      (fn []
+        (let [{:keys [progress done finished]} @seen]
+          (check "result on GUI thread" (= [4950 true] done))
+          (check "finished last" (= :done finished))
+          (check "progress on GUI thread" (every? #(nth % 2) progress))
+          ;; Coalesced: far fewer deliveries than 5000 calls, latest kept.
+          (check "progress coalesced" (< (count progress) 5000))
+          (check "latest progress delivered" (= [4999 5000] (subvec (last progress) 0 2))))
+        (next)))))
+
+(defn- error-test [next]
+  (let [seen (atom {})
+        reported (atom [])
+        reporter @qt/on-error]
+    (task/start! (fn [_] (throw (ex-info "own handler" {:x 1})))
+                 {:on-error (fn [e] (swap! seen assoc :own [(ex-message e) (ex-data e)]))})
+    (reset! qt/on-error (fn [e ctx] (swap! reported conj [(ex-message e) (:phase ctx) (:phase (ex-data e))])))
+    (task/start! (fn [_] (throw (ex-info "unhandled" {}))) {})
+    (task/start! (fn [_] 1) {:on-done (fn [_] (throw (ex-info "callback" {})))})
+    (wait-until "errors" 5000 #(and (:own @seen) (= 2 (count @reported)))
+      (fn []
+        (reset! qt/on-error reporter)
+        (check "own on-error" (= ["own handler" {:x 1}] (:own @seen)))
+        (check "unhandled error goes to qt/on-error with :phase :task"
+               (some #(= ["unhandled" :task :task] %) @reported))
+        (check "callback error reported" (some #(= "callback" (first %)) @reported))
+        (next)))))
+
+(defn- cancel-test [next]
+  (let [calls (atom 0)
+        stopped (atom false)
+        t (task/start! (fn [{:keys [cancelled? progress!]}]
+                         ;; Ignores the flag for a while, like careless work.
+                         (dotimes [i 50] (progress! i) (sleep-ms 2))
+                         (while (not (cancelled?)) (sleep-ms 1))
+                         (reset! stopped true)
+                         :late-result)
+                       {:on-progress (fn [_] (swap! calls inc))
+                        :on-done (fn [_] (swap! calls + 1000))
+                        :on-error (fn [_] (swap! calls + 1000))})]
+    (qt/later! 20
+      (fn []
+        (check "cancel! returns true while running" (task/cancel! t))
+        (check "second cancel! returns false" (not (task/cancel! t)))
+        (let [at-cancel @calls]
+          (wait-until "cancel" 5000 #(deref stopped)
+            (fn []
+              (qt/later! 50
+                (fn []
+                  (check "no callbacks after cancel!" (= at-cancel @calls))
+                  (check "status cancelled" (= :cancelled (task/status t)))
+                  (next))))))))))
+
+(defn- worker-test [next]
+  (let [batches (atom [])
+        max-buffer (atom 0)
+        w (task/worker (fn [{:keys [emit! cancelled?]}]
+                         (dotimes [i 20000]
+                           (when-not (cancelled?) (emit! i)))
+                         :produced)
+                       {:max-buffered 100
+                        :on-event (fn [batch]
+                                    (swap! max-buffer max (count batch))
+                                    (swap! batches conj batch)
+                                    ;; A slow consumer: the producer must wait.
+                                    (sleep-ms 1))
+                        :on-done (fn [v] (swap! batches conj [:done v]))})]
+    (wait-until "worker" 20000 #(= [:done :produced] (last @batches))
+      (fn []
+        (let [values (into [] (mapcat identity) (butlast @batches))]
+          (check "worker delivers every value in order" (= (range 20000) values))
+          (check "worker batches" (< (count @batches) 20000))
+          ;; Bounded: a batch never exceeds the buffer limit (plus one racing emit).
+          (check "worker buffer bounded" (<= @max-buffer 101))
+          (check "worker done" (= :done (task/status w))))
+        (next)))))
+
+(defn- latest-test [next]
+  (let [slot (task/latest)
+        results (atom [])]
+    (doseq [q ["a" "ab" "abc"]]
+      (task/run! slot
+                 (fn [{:keys [cancelled?]}]
+                   (sleep-ms 30)
+                   (when-not (cancelled?) (str "result " q)))
+                 {:on-done #(swap! results conj %)}))
+    (qt/later! 300
+      (fn []
+        (check "latest wins" (= ["result abc"] @results))
+        (next)))))
+
+(defn- owner-test [next]
+  (let [owner (qt/make :QWidget {})
+        calls (atom 0)
+        t (task/start! (fn [{:keys [cancelled?]}]
+                         (while (not (cancelled?)) (sleep-ms 1))
+                         :never)
+                       {:owner owner :on-done (fn [_] (swap! calls inc))})]
+    (qt/destroy! owner)
+    (wait-until "owner" 5000 #(task/cancelled? t)
+      (fn []
+        (qt/later! 30
+          (fn []
+            (check "owner destruction cancels" (task/cancelled? t))
+            (check "owned task silent" (zero? @calls))
+            (check "dead owner rejected"
+                   (try (task/start! (fn [_]) {:owner owner}) false
+                        (catch cpp/jank.runtime.object_ref _ true)))
+            (next)))))))
+
+(defn- pmapv-test [next]
+  (let [seen (atom nil)]
+    (check "pmapv refuses the GUI thread"
+           (try (task/pmapv inc [1]) false (catch cpp/jank.runtime.object_ref _ true)))
+    (task/start! (fn [_] [(task/pmapv #(* % %) (range 1000))
+                          (task/pmapv inc [] {:chunks 3})
+                          (task/pmapv inc [1 2 3] {:chunks 8})])
+                 {:on-done #(reset! seen %)})
+    (wait-until "pmapv" 5000 #(some? @seen)
+      (fn []
+        (check "pmapv in order" (= (mapv #(* % %) (range 1000)) (first @seen)))
+        (check "pmapv empty" (= [] (second @seen)))
+        (check "pmapv more chunks than items" (= [2 3 4] (nth @seen 2)))
+        (next)))))
+
+(defn- guarded
+  "Run (step next); if it throws, record it and continue with next, so one
+   broken step can't leave the event loop running forever."
+  [step next]
+  (fn []
+    (try (step next)
+         (catch cpp/jank.runtime.object_ref e
+           (swap! failures conj (str "threw: " (or (ex-message e) (pr-str e))))
+           (next)))))
+
+(defn -main [& _]
+  (qt/run!
+    (fn []
+      ;; Chain the tests: each calls the next when its deliveries arrived.
+      ((reduce (fn [next step] (guarded step next))
+               (fn [] (qt/stop!))
+               (reverse [result-test error-test cancel-test worker-test
+                         latest-test owner-test pmapv-test]))))
+    {:on-error :print})
+  (if (seq @failures)
+    (do (println "task test failed:" (pr-str @failures)) (cpp/exit 1))
+    (println "background tasks passed")))
