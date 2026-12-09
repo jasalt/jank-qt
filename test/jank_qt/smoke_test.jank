@@ -191,6 +191,16 @@ inline void resize(long long id, int w, int h) { static_cast<QWidget*>(jqt::obje
                 (cpp/jqt_test.click (cpp/cast cpp/long button))
                 (check "runtime reporter exception is isolated" true (qt/running?))
                 (reset! qt/on-error (fn [e ctx] (swap! errors conj [(ex-message e) ctx]))))
+           #(let [w (:w @state) a (qt/make :QLabel {} w) b (qt/make :QLabel {} w)]
+              (qt/batch! [[:set! a {:text "a"}] [:set! b :text "b"] [:assoc-state! a :k 1]])
+              (check "batch applies in order" ["a" "b" 1] [(qt/get a :text) (qt/get b :text) (qt/state a :k)])
+              (check "batch rejects unknown ops before running" ["a" 1]
+                     [(qt/get a :text)
+                      (:index (ex-data (thrown (fn [] (qt/batch! [[:set! a :text "x"] [:launch!]])))))])
+              (check "batch reports the failing op" [1 :txt "y"]
+                     (let [e (thrown (fn [] (qt/batch! [[:set! a :text "y"] [:set! b :txt "z"]])))]
+                       [(:index (ex-data e)) (:prop (ex-data e)) (qt/get a :text)]))
+              (qt/batch! [[:destroy! a] [:destroy! b]]))
            #(let [r (qt/make :QPushButton {} (:w @state))
                   f (fn [] :callable)]
               (check "empty state" {} (qt/state r))
@@ -231,7 +241,7 @@ inline void resize(long long id, int w, int h) { static_cast<QWidget*>(jqt::obje
               :wait)]
           ran)))
      {:on-error :print})
-    (check "all steps ran" 26 @ran))
+    (check "all steps ran" 27 @ran))
   (let [e (try (qt/run! (fn []
                           (let [b (qt/make :QPushButton {})]
                             (qt/on! b :clicked (fn [] (throw (ex-info "strict" {}))))

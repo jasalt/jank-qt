@@ -460,3 +460,31 @@
                         (if (= [:default] (mapv first entries))
                           (second (first entries))
                           (into {} entries))]))))))
+
+(def ^:private batch-ops
+  {:set! set! :set-quiet! set-quiet! :show! show! :destroy! destroy!
+   :add! add! :assoc-state! assoc-state!})
+
+(defn batch!
+  "Apply several operations in one GUI-thread call instead of one blocking
+   round trip each. ops is a sequence of [op & args] vectors, where op is
+   one of :set! :set-quiet! :show! :destroy! :add! :assoc-state!, taking the
+   same arguments as the function of that name. All ops are checked before
+   any runs; they then run in order, and the first failing op throws with
+   {:index :op} added to its ex-data (earlier ops stay applied). Returns nil."
+  [ops]
+  (let [ops (vec ops)]
+    (doseq [[i op] (map-indexed vector ops)]
+      (when-not (and (vector? op) (contains? batch-ops (first op)))
+        (throw (ex-info (str "jank-qt: invalid batch op " (pr-str op)
+                             "; expected [op & args] with op in " (pr-str (sort (keys batch-ops))))
+                        {:index i :op op}))))
+    (gui #(doseq [[i [k & args :as op]] (map-indexed vector ops)]
+            (try (apply (batch-ops k) args)
+                 (catch cpp/jank.runtime.object_ref e
+                   (throw (ex-info (str "jank-qt: batch op " i " failed: " (ex-message e))
+                                   (merge (ex-data e) {:index i :op op}) e)))
+                 (catch cpp/std.exception e
+                   (throw (ex-info (str "jank-qt: batch op " i " failed: " (cpp/.what e))
+                                   {:index i :op op :kind :exception}))))))
+    nil))
