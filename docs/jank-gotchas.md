@@ -41,6 +41,10 @@ In jank-qt this made a failing test hang: the error escaped the handler before
 errors are a third kind (`cpp/jank.error_ref`, no message accessor), as handled
 in `src/jank_qt/core.jank`'s `call-on-gui`.
 
+JVM exception classes do not exist: `(catch Exception e …)`, `Throwable` and
+`clojure.lang.ExceptionInfo` fail analysis with
+``Unable to find `Exception` within the global namespace``.
+
 `catch :default _` is fine when the exception is ignored, e.g. a `rejects?`
 test helper that only returns `true`/`false`.
 
@@ -54,3 +58,93 @@ cat > /tmp/gotcha.jank <<'EOF'
 EOF
 "$JANK" run /tmp/gotcha.jank   # prints: nil, then boom
 ```
+
+## `format` returns the format string unchanged
+
+```clojure
+(format "%d-%s" 1 "x") ;; => "%d-%s"   (no error)
+```
+
+Output looks plausible, so this is easy to miss. Use `str` (and explicit
+padding helpers if needed).
+
+## Unported functions throw `TODO: port …`
+
+| Call | Error | Use instead |
+|------|-------|-------------|
+| `(ns-aliases *ns*)` | `TODO: port ns-aliases` | `resolve` the symbol (see vars below) |
+| `(class x)` | `TODO: port class` | `(type x)` (returns e.g. `small_integer`) |
+| `(flush)` | `TODO: port flesh` (sic) | `(cpp/raw "fflush(stdout);")` if really needed |
+
+These are runtime errors, so they surface only when the code path runs.
+
+## Vars carry no `:ns`/`:name` metadata
+
+```clojure
+(def x 1)
+(select-keys (meta #'x) [:ns :name]) ;; => {}   (only :jank/source)
+(str #'x)                            ;; => "#'user/x"
+```
+
+To get a var's qualified symbol, parse its printed form, as
+`src/jank_qt/qobject.jank` does:
+
+```clojure
+(symbol (subs (str (resolve 'alias/f)) 2)) ;; => fully.qualified/f
+```
+
+`resolve` and `ns-resolve` do work, including through aliases.
+
+## Macros see `(meta &form)` as `nil`
+
+```clojure
+(defmacro m [] (pr-str (meta &form)))
+(m) ;; => "nil"
+```
+
+No `:line`/`:column` for macro-raised errors. Put enough context (class name,
+offending form) in `ex-info` data instead.
+
+## Qt keyword macros break closures that capture `signals`, `slots` or `emit`
+
+With Qt headers included (`(:include "QObject")`), a closure capturing a local
+named like a Qt macro fails C++ compilation with misleading errors:
+
+```clojure
+(defn f [m]
+  (let [signals (:a m)]
+    (fn [] signals)))
+;; error: expected member name or ';' after declaration specifiers
+;; (slots/emit: "ISO C++11 does not allow access declarations")
+```
+
+Captured locals become members of a generated C++ struct, and Qt `#define`s
+`signals`, `slots` and `emit` (also `Q_SIGNALS`, `Q_SLOTS`, `Q_EMIT`). Locals
+that are not captured are unaffected. Rename them (`signal-specs`, …).
+Function parameters captured by inner `fn`s count as captured locals.
+
+## A macro cannot declare native code and use it in the same expansion
+
+```clojure
+(defmacro m []
+  `(do (cpp/raw "namespace zz { inline int f() { return 7; } }")
+       (println (cpp/zz.f))))
+(m) ;; error: Unable to find `zz` within the global namespace.
+```
+
+The whole `do` is analyzed before the `cpp/raw` is compiled. As separate
+top-level forms it works. Emit declarations from one macro and reference them
+from later forms, or dispatch at runtime: `defqobject` registers a factory from
+inside the `cpp/raw` (a static initializer) and `qt/make` looks it up by name.
+
+## Integers have two runtime types
+
+```clojure
+(type 1)            ;; => small_integer
+(type 100000000000) ;; => integer
+```
+
+Both are `integer?` in jank. Native code that switches on
+`object_type` must handle `object_type::small_integer` and
+`object_type::integer` (likewise `small_real`/`real`); prefer helpers like
+`jank::runtime::is_integer` / `to_int` and `is_number` / `to_real()`.
