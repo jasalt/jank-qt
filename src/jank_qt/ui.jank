@@ -179,8 +179,12 @@
                        (if-let [old (get old-by-key k)]
                          (let [child (reconcile! old node ids stats)
                                prev (:props old) props (:props node) cid (:id child)]
+                           ;; :cell only means something in a grid; grid_add
+                           ;; is a no-op (false) for other parents.
                            (when (not= (:cell prev) (:cell props))
-                             (attach! id cid (assoc props :cell (or (:cell props) [0 0]))))
+                             (let [[row col rows cols] (or (:cell props) [0 0])]
+                               (cpp/jqt.grid_add id cid (cpp/cast cpp/int row) (cpp/cast cpp/int col)
+                                                 (cpp/cast cpp/int (or rows 1)) (cpp/cast cpp/int (or cols 1)))))
                            (when (not= (:stretch prev) (:stretch props))
                              (cpp/jqt.layout_stretch id cid (cpp/cast cpp/int (or (:stretch props) 0))))
                            child)
