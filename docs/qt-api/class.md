@@ -62,6 +62,32 @@ form, so everything in that backend's guide still applies.
 Names are native identifiers (`"lastValue"`). Qt APIs show them as
 kebab-case keywords (`:last-value`).
 
+## Sharing members: merge specs
+
+Specs are data, so the default way to share members is to merge maps, not to
+inherit:
+
+```clojure
+(def counting
+  {:properties [{:name "total" :type :int :default 0}]
+   :slots [{:name "bump" :params [:int] :handler #'bump!}]})
+
+(cls/defclass Counter
+  (merge-with into counting {:backend :moc :signals [{:name "reset" :params []}]}))
+
+(cls/defclass CounterPad
+  (merge counting {:backend :moc :extends :QWidget :overrides {:size-hint #'hint}}))
+```
+
+A non-literal spec is evaluated when the form expands, also in AOT builds.
+Its handlers must be vars (`#'f`), because a plain function value can't be
+written into generated code. Everything it refers to (`counting`, `bump!`)
+must be defined earlier in the file or in a required namespace.
+
+Use `:extends` (`:runtime`, with a runtime class name) only when Qt itself
+must see the hierarchy: `dynamic/instance-of?`, `qobject_cast`, or inherited
+handlers that `dynamic/super` should call.
+
 ## Capability errors
 
 A spec its backend can't build fails at macro expansion. The message says what

@@ -290,8 +290,10 @@ bounded, and cancelling a task delivers no further callbacks.
 
 ## Phase 5: declarative UI and Clojure conveniences
 
-Built on phases 0–4. Items 1–4 and 6 are done (4: keywords in `invoke!`,
-`emit!` and `super` of both `moc` and `dynamic`). Also done: [`jank-qt.ui`](qt-api/ui.md)
+Built on phases 0–4. All items are done (4: keywords in `invoke!`, `emit!`
+and `super` of both `moc` and `dynamic`; 5: `defclass` accepts merged spec
+expressions, see [sharing members](qt-api/class.md#sharing-members-merge-specs)).
+Also done: [`jank-qt.ui`](qt-api/ui.md)
 (`build`, `mount!`) following the
 [reconciliation ADR](adr/2026-12-09-declarative-ui-reconciliation.md), with
 grid cells, spans, spacing and margins as data. Order:
@@ -393,4 +395,4 @@ Implicit conversion is for ergonomics, not for inner loops.
 | 3a | Curated overrides | done: [`defwidget`](qt-api/widget.md), paint and model migrated |
 | 3b | Unified class DSL | done: [`defclass`](qt-api/class.md) over `:generated`, `:moc` and `:runtime` |
 | 4 | Tasks | done: [`jank-qt.task`](qt-api/threads.md#jank-qttask) |
-| 5 | Declarative UI and conveniences | done: [`jank-qt.ui`](qt-api/ui.md) (`build`, `mount!`), keyword method names; composition docs (item 5) open |
+| 5 | Declarative UI and conveniences | done: [`jank-qt.ui`](qt-api/ui.md) (`build`, `mount!`), keyword method names, spec composition |
