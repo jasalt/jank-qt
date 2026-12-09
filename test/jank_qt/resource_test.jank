@@ -1,0 +1,69 @@
+(ns jank-qt.resource-test
+  "Native resources: owned QImage/QByteArray handles, GC finalization,
+   release!, and typed interop."
+  (:require [jank-qt.resource :as r])
+  (:include "jank_qt/resource.hpp" "QPainter"))
+
+(cpp/raw "namespace jqt_resource_test {
+inline QImage inverted(QImage const &i) { QImage c{ i }; c.invertPixels(); return c; }
+inline QByteArray upper(QByteArray const &a) { return a.toUpper(); }
+inline int width_of(QImage const &i) { return i.width(); } }")
+
+(defn- thrown-message [f]
+  (try (f) nil
+       (catch cpp/jqt.convert_error e (cpp/.what e))
+       (catch cpp/std.exception e (cpp/.what e))
+       (catch cpp/jank.runtime.object_ref e (ex-message e))))
+
+(defn- check [label expected actual]
+  (when-not (= expected actual)
+    (throw (ex-info (str "resource test failed: " label) {:expected expected :actual actual}))))
+
+(defn- churn
+  "Make n unreachable images; return how many owned values were live first."
+  [n]
+  (dotimes [_ n] (r/image 64 64 "#ff0000"))
+  nil)
+
+(defn -main []
+  ;; Byte arrays: explicit text and byte views.
+  (let [b (r/byte-array "héllo λ")]
+    (check "kind" :byte-array (r/kind b))
+    (check "utf8 round trip" "héllo λ" (r/utf8 b))
+    (check "byte count" 9 (r/byte-count b))
+    (check "bytes" [104 195 169] (subvec (r/bytes b) 0 3))
+    (check "typed result (ASCII-only toUpper)" "HéLLO λ" (r/utf8 (cpp/jqt_resource_test.upper b))))
+  (let [bad (r/byte-array [0xff 0xfe])]
+    (check "invalid utf8 throws" "jank-qt: byte array is not valid UTF-8" (thrown-message #(r/utf8 bad)))
+    (check "raw bytes kept" [255 254] (r/bytes bad)))
+  (check "byte range checked" true (some? (thrown-message #(r/byte-array [256]))))
+  (check "not a resource" nil (r/kind "x"))
+  (check "wrong resource kind" true (some? (thrown-message #(r/utf8 (r/image 1 1)))))
+  ;; Images.
+  (let [img (r/image 4 3 "#336699")]
+    (check "image kind" :image (r/kind img))
+    (check "size" {:width 4 :height 3} (r/image-size img))
+    (check "pixel" "#336699" (r/pixel img 1 1))
+    (check "typed parameter" 4 (cpp/jqt_resource_test.width_of img))
+    (check "typed result" "#cc9966" (r/pixel (cpp/jqt_resource_test.inverted img) 0 0))
+    (check "pixel bounds" "jank-qt: pixel outside the image" (thrown-message #(r/pixel img 9 9)))
+    (let [path "target/resource-test.png"]
+      (check "save" true (r/save-image! img path))
+      (check "load" "#336699" (r/pixel (r/load-image path) 2 2)))
+    (check "load failure" true (some? (thrown-message #(r/load-image "target/missing.png"))))
+    ;; release! frees now; later use throws.
+    (check "release" true (r/release! img))
+    (check "released?" true (r/released? img))
+    (check "second release" false (r/release! img))
+    (check "use after release" "jank-qt: jank-qt/QImage was released"
+           (thrown-message #(r/image-size img))))
+  ;; Unreachable handles are freed by the GC; reachable ones survive.
+  (r/collect!)
+  (let [kept (r/image 2 2 "#00ff00")
+        before (r/live-count)]
+    (churn 500)
+    (r/collect!)
+    (let [after (r/live-count)]
+      (check "finalizers free unreachable images" true (< after (+ before 50)))
+      (check "reachable image survives" "#00ff00" (r/pixel kept 0 0))))
+  (println "native resources passed"))
