@@ -1,5 +1,6 @@
 (ns jank-qt.dynamic-test
   (:require [jank-qt.core :as qt]
+            [jank-qt.class :as cls]
             [jank-qt.dynamic :as d]
             [jank-qt.dynamic-demo :as demo]))
 
@@ -286,6 +287,19 @@
         (assert (= "Runtime property: 99, scaled(10): 990" (qt/get @demo/label :text)))
         (finally (alter-var-root #'demo/advance-counter! (fn [_] old)))))))
 
+(defn scaled [_ n] (* 3 n))
+
+;; defclass :runtime expands to define! at run time, so it runs inside run!.
+(defn- class-spec-tests [w]
+  (let [k (cls/defclass SpecRuntime
+            {:backend :runtime
+             :properties [{:name "data" :type :map :default {:a 1}}]
+             :methods [{:name "scaled" :params [:int] :result :int :handler #'scaled}]})
+        o (qt/make k {} w)]
+    (assert (= :SpecRuntime k))
+    (assert (= {"a" 1} (qt/get o :data)))   ; QVariantMap keys are strings
+    (assert (= 21 (d/invoke! o "scaled(int)" 7)))))
+
 (defn- all-tests [passed]
   (let [w (demo/ui) c @demo/counter]
     (demo-tests)
@@ -293,6 +307,7 @@
     (method-tests w)
     (version-tests w)
     (inheritance-tests w)
+    (class-spec-tests w)
     (let [{:keys [object other targets]} (value-type-tests w)]
       (qt/destroy! other)
       (qt/later! 0 (fn []

@@ -1,0 +1,140 @@
+(ns jank-qt.class
+  "One class spec over three backends (docs/qt-api/class.md):
+
+   (cls/defclass Pad
+     {:backend :moc                       ; :generated | :moc | :runtime
+      :extends :QWidget
+      :overrides {:size-hint #'hint}      ; jank-qt.widget/overrides
+      :properties [{:name \"presses\" :type :int :default 0 :notify \"pressed\"}]
+      :signals [{:name \"tapped\" :params [:int]}]
+      :slots [{:name \"reset\" :params [] :handler #'reset!}]
+      :methods [{:name \"poke\" :params [:int] :handler #'poke!}]})
+
+   :generated  defwidget: a supported Qt base plus virtual overrides only.
+   :moc        defqobject: base, overrides and new metadata; runs moc.
+   :runtime    jank-qt.dynamic/define!: new metadata at run time, versioned
+               shapes, runtime inheritance; private Qt headers.
+
+   A spec its backend can't build fails at expansion with an ex-info that
+   names the backends that can (:supported-by)."
+  (:require [clojure.string :as str]
+            [jank-qt.widget :as widget]))
+
+(def capabilities
+  "What each backend can build."
+  {:generated {:bases (set (keys @#'widget/base-classes)) :overrides true
+               :properties false :signals false :slots false :methods false
+               :types #{} :results #{:void} :runtime-extends false}
+   :moc {:bases (conj (set (keys @#'widget/base-classes)) :QObject) :overrides true
+         :properties true :signals true :slots true :methods true
+         :types #{:int :double :bool :string} :results #{:void} :runtime-extends false}
+   :runtime {:bases #{:QObject} :overrides false
+             :properties true :signals true :slots true :methods true
+             :types #{:int :double :bool :string :variant :list :map :object}
+             :results #{:void :int :double :bool :string :variant :list :map :object}
+             :runtime-extends true}})
+
+(def ^:private spec-keys #{:backend :extends :overrides :properties :signals :slots :methods})
+
+(defn- fail! [message data]
+  (throw (ex-info (str "defclass: " message) data)))
+
+(defn- needs
+  "The requirements a spec places on a backend, as [label pred] pairs where
+   pred takes a capability map."
+  [spec]
+  (let [members (concat (:properties spec) (:signals spec) (:slots spec) (:methods spec))
+        types (set (concat (keep :type (:properties spec)) (mapcat :params members)))
+        results (set (keep :result (concat (:slots spec) (:methods spec))))
+        ext (:extends spec)]
+    (cond-> []
+      (keyword? ext) (conj [(str "base " ext) #(contains? (:bases %) ext)])
+      (string? ext) (conj ["a runtime class as base" :runtime-extends])
+      (nil? ext) (conj ["base :QObject" #(contains? (:bases %) :QObject)])
+      (seq (:overrides spec)) (conj ["virtual overrides" :overrides])
+      (seq (:properties spec)) (conj ["properties" :properties])
+      (seq (:signals spec)) (conj ["signals" :signals])
+      (seq (:slots spec)) (conj ["slots" :slots])
+      (seq (:methods spec)) (conj ["methods" :methods])
+      (seq types) (conj [(str "types " (sort types)) #(every? (:types %) types)])
+      (seq results) (conj [(str "results " (sort results)) #(every? (:results %) results)]))))
+
+(defn check!
+  "Validate spec for its backend; returns spec. Public for tests and tools."
+  [cls spec]
+  (when-not (map? spec) (fail! "spec must be a literal map" {:class cls}))
+  (when-let [bad (seq (remove spec-keys (keys spec)))]
+    (fail! (str "unknown keys " (vec bad) "; allowed " (sort spec-keys)) {:class cls}))
+  (let [backend (:backend spec)]
+    (when-not (contains? capabilities backend)
+      (fail! "pick :backend :generated, :moc or :runtime" {:class cls :backend backend}))
+    (doseq [k [:properties :signals :slots :methods]]
+      (when-not (vector? (get spec k [])) (fail! (str k " must be a vector") {:class cls})))
+    (when-not (map? (get spec :overrides {})) (fail! ":overrides must be a map" {:class cls}))
+    (when (and (seq (:overrides spec)) (not (widget/base-class (:extends spec))))
+      (fail! (str ":overrides need :extends " (str/join " or " (sort (keys @#'widget/base-classes))))
+             {:class cls :extends (:extends spec)}))
+    (doseq [[label ok?] (needs spec)]
+      (when-not (ok? (capabilities backend))
+        (let [others (vec (for [[b caps] (sort capabilities)
+                                :when (every? (fn [[_ p]] (p caps)) (needs spec))]
+                            b))]
+          (fail! (str "backend " backend " can't build " label
+                      (if (seq others) (str "; use " (str/join " or " others)) ""))
+                 {:class cls :backend backend :needs label :supported-by others})))))
+  spec)
+
+;; --- :moc translation: data spec -> defqobject declarations.
+
+(defn- arg-names [params]
+  (vec (mapcat (fn [i t] [(symbol (str "a" i)) t]) (range) params)))
+
+(defn- handler-form [m]
+  (let [h (:handler m)]
+    (when-not (and (seq? h) (= 'var (first h)))
+      (fail! "moc slot and method handlers must be var literals, e.g. #'advance!" {:member m}))
+    h))
+
+(defn moc-declarations
+  "defqobject body for a :moc spec."
+  [spec]
+  (concat
+    (when-let [b (:extends spec)] (when (not= :QObject b) [(list 'extends b)]))
+    (for [[k h] (sort-by key (:overrides spec))] (list 'override k h))
+    (for [p (:properties spec)]
+      (list 'property (symbol (:name p)) (:type p)
+            (cond-> {}
+              (contains? p :default) (assoc :default (:default p))
+              (:notify p) (assoc :notify (symbol (:notify p))))))
+    (for [s (:signals spec)] (list 'signal (symbol (:name s)) (arg-names (:params s))))
+    (for [m (:slots spec)] (list 'slot (symbol (:name m)) (arg-names (:params m)) (handler-form m)))
+    (for [m (:methods spec)] (list 'invokable (symbol (:name m)) (arg-names (:params m)) (handler-form m)))))
+
+;; --- :runtime translation: data spec -> dynamic/define! spec.
+
+(defn runtime-spec
+  "dynamic/define! spec for a :runtime spec (handler forms unevaluated)."
+  [spec]
+  (cond-> (select-keys spec [:properties :signals :slots :methods])
+    (string? (:extends spec)) (assoc :extends (:extends spec))))
+
+(defn- loaded! [cls ns-sym backend]
+  (when-not (find-ns ns-sym)
+    (fail! (str "backend " backend " needs (:require [" ns-sym "]) in this namespace")
+           {:class cls :backend backend})))
+
+(defmacro defclass
+  "Define a Qt class from one spec; see the namespace doc. Expands to
+   defwidget (:generated), defqobject (:moc) or dynamic/define! (:runtime).
+   Evaluates to the class keyword for qt/make. Use as a top-level form."
+  [cls spec]
+  (check! cls spec)
+  (let [c (name cls)]
+    (case (:backend spec)
+      :generated `(do (widget/defwidget ~cls ~(:extends spec) ~(get spec :overrides {}))
+                      ~(keyword c))
+      :moc (do (loaded! cls 'jank-qt.moc :moc)
+               `(do (jank-qt.moc/defqobject ~cls ~@(moc-declarations spec))
+                    ~(keyword c)))
+      :runtime (do (loaded! cls 'jank-qt.dynamic :runtime)
+                   `(jank-qt.dynamic/define! ~c ~(runtime-spec spec))))))
