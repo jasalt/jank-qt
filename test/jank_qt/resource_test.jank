@@ -11,11 +11,18 @@ inline int width_of(QImage const &i) { return i.width(); }
 static_assert(std::is_same_v<decltype(jqt::res::get<QImage>(std::declval<jqt::object_ref>())), QImage>);
 static_assert(std::is_same_v<decltype(jqt::res::get<QByteArray>(std::declval<jqt::object_ref>())), QByteArray>); }")
 
+;; Public functions must throw ex-info (contracts ADR); a native exception
+;; escaping is reported as a failure rather than accepted.
 (defn- thrown-message [f]
   (try (f) nil
-       (catch cpp/jqt.convert_error e (cpp/.what e))
-       (catch cpp/std.exception e (cpp/.what e))
-       (catch cpp/jank.runtime.object_ref e (ex-message e))))
+       (catch cpp/jqt.convert_error e (str "LEAKED convert_error: " (cpp/.what e)))
+       (catch cpp/std.exception e (str "LEAKED std::exception: " (cpp/.what e)))
+       (catch cpp/jank.runtime.object_ref e
+         (if (ex-data e) (ex-message e) (str "NOT ex-info: " (pr-str e))))))
+
+(defn- thrown-phase [f]
+  (try (f) nil
+       (catch cpp/jank.runtime.object_ref e (:phase (ex-data e)))))
 
 (defn- check [label expected actual]
   (when-not (= expected actual)
@@ -38,9 +45,9 @@ static_assert(std::is_same_v<decltype(jqt::res::get<QByteArray>(std::declval<jqt
   (let [bad (r/byte-array [0xff 0xfe])]
     (check "invalid utf8 throws" "jank-qt: byte array is not valid UTF-8" (thrown-message #(r/utf8 bad)))
     (check "raw bytes kept" [255 254] (r/bytes bad)))
-  (check "byte range checked" true (some? (thrown-message #(r/byte-array [256]))))
+  (check "byte range checked" :convert (thrown-phase #(r/byte-array [256])))
   (check "not a resource" nil (r/kind "x"))
-  (check "wrong resource kind" true (some? (thrown-message #(r/utf8 (r/image 1 1)))))
+  (check "wrong resource kind" :convert (thrown-phase #(r/utf8 (r/image 1 1))))
   ;; Images.
   (let [img (r/image 4 3 "#336699")]
     (check "image kind" :image (r/kind img))
@@ -49,10 +56,11 @@ static_assert(std::is_same_v<decltype(jqt::res::get<QByteArray>(std::declval<jqt
     (check "typed parameter" 4 (cpp/jqt_resource_test.width_of img))
     (check "typed result" "#cc9966" (r/pixel (cpp/jqt_resource_test.inverted img) 0 0))
     (check "pixel bounds" "jank-qt: pixel outside the image" (thrown-message #(r/pixel img 9 9)))
+    (check "native errors become ex-info" :convert (thrown-phase #(r/pixel img 9 9)))
     (let [path "target/resource-test.png"]
       (check "save" true (r/save-image! img path))
       (check "load" "#336699" (r/pixel (r/load-image path) 2 2)))
-    (check "load failure" true (some? (thrown-message #(r/load-image "target/missing.png"))))
+    (check "load failure" :convert (thrown-phase #(r/load-image "target/missing.png")))
     ;; release! frees now; later use throws.
     (check "release" true (r/release! img))
     (check "released?" true (r/released? img))
