@@ -80,6 +80,8 @@
     (assert (= [o ["slot" false 3.5 5]] @received))
     (assert (= "s/true/1.5/2" (d/invoke! o "echo(QString,bool,double,int)" "s" true 1.5 2)))
     (assert (= 3.5 (d/invoke! o "half(int)" 7)))
+    (assert (= 3.5 (d/invoke! o :half 7)))
+    (assert (rejects? #(d/invoke! o :no-such-method)))
     (assert (rejects? #(d/invoke! o "half(int)" "seven")))
     (assert (rejects? #(d/invoke! o "missing()")))
     (assert (rejects? #(d/emit! o "receive(QString,bool,double,int)" "x" true 1 2)))
@@ -171,11 +173,11 @@
 (defn base-label [self] (str "count " (qt/get self :count)))
 (defn child-step! [self]
   ((d/super :InheritChild "step()") self)
-  ((d/super :InheritChild "step()") self))
+  ((d/super :InheritChild :step) self))     ; keyword form
 (defn child-label [self] (str "child " ((d/super :InheritChild "label()") self)))
 (defn child-reset! [self]
   (qt/set! self :count 0)
-  (d/emit! self "done()")
+  (d/emit! self :done)
   (d/emit! self "resetTo(int)" 0))
 
 (defn inheritance-tests [w]
@@ -235,6 +237,7 @@
       (assert (rejects? #(d/define! "BadChild" spec)) (pr-str spec)))
     (assert (nil? (d/class-of "BadChild")))
     (assert (rejects? #(d/super :InheritBase "step()")))
+    (assert (rejects? #(d/super :InheritBase :step)))
     ;; Identical repeat is idempotent; a new base version is a shape change.
     (assert (= child (d/define! "InheritChild"
                        {:extends "InheritBase"

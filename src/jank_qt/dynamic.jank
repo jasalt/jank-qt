@@ -203,16 +203,33 @@
   [id cls]
   (qt/gui #(boolean (cpp/jqt_dynamic.inherits (cpp/cast cpp/long id) (name cls)))))
 
+(defn- method-signature
+  "Exact signature for a signature string, or for a keyword naming a method
+   (:advance, :scaled-by -> \"scaledBy(...)\"), resolved on id's class."
+  [id m]
+  (if (keyword? m)
+    (qt/gui #(cpp/jqt_qobject.signature_of (cpp/cast cpp/long id) (c/qt-name m)))
+    m))
+
 (defn super
   "The base class implementation of a slot/method as a function of
    (self & args), like PySide's super().method(...). cls is the class keyword
    whose base to search (usually the class the calling handler belongs to);
-   signature is exact, e.g. \"advance()\". Resolved on every call."
-  [cls signature]
+   m is a method keyword (:advance) or an exact signature (\"advance()\").
+   Resolved on every call."
+  [cls m]
   (let [base (get-in @natives [(name cls) :extends])
-        h (when base (get-in @natives [base :handlers signature]))]
+        handlers (when base (get-in @natives [base :handlers]))
+        signature (if (keyword? m)
+                    (let [n (str (c/qt-name m) "(")
+                          found (filter #(str/starts-with? % n) (keys handlers))]
+                      (when (< 1 (count found))
+                        (fail! "overloaded; pass the exact signature" {:class cls :method m :found (vec found)}))
+                      (first found))
+                    m)
+        h (get handlers signature)]
     (when-not h
-      (fail! "no inherited implementation" {:class cls :signature signature}))
+      (fail! "no inherited implementation" {:class cls :method m}))
     (fn [self & args]
       (let [v (find-var h)]
         (when-not v (fail! "handler var missing" {:var h :id self}))
@@ -224,13 +241,17 @@
     (apply v self args)))
 
 (defn invoke!
-  "Call a method by exact native signature on the GUI thread. Returns the
-   converted result for typed methods, otherwise nil."
-  [id signature & args]
-  (qt/gui #(cpp/jqt_qobject.call (cpp/cast cpp/long id) signature (vec args) false true)))
+  "Call a method on the GUI thread: (invoke! o :scaled 10) or, for an
+   overloaded native method, by exact signature (invoke! o \"scaled(int)\" 10).
+   Returns the converted result for typed methods, otherwise nil."
+  [id m & args]
+  (let [signature (method-signature id m)]
+    (qt/gui #(cpp/jqt_qobject.call (cpp/cast cpp/long id) signature (vec args) false true))))
 
 (defn emit!
-  "Emit a signal by exact native signature. Does not update properties."
-  [id signature & args]
-  (qt/gui #(cpp/jqt_qobject.invoke (cpp/cast cpp/long id) signature (vec args) true))
+  "Emit a signal by keyword (:reached) or exact signature. Does not update
+   properties."
+  [id m & args]
+  (let [signature (method-signature id m)]
+    (qt/gui #(cpp/jqt_qobject.invoke (cpp/cast cpp/long id) signature (vec args) true)))
   nil)

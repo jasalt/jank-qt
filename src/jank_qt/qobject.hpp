@@ -1,4 +1,6 @@
 #pragma once
+#include <string>
+#include <vector>
 #include "kernel.hpp"
 #include <array>
 #include <limits>
@@ -23,6 +25,26 @@ namespace jqt_qobject
   inline QVariant argument(jqt::object_ref value, QMetaType type)
   {
     return jqt::typed_variant(value, type);
+  }
+
+  // The full signature of o's only method named name, for keyword calls.
+  // Throws when there is none, or when overloads make it ambiguous.
+  inline std::string signature_of(long long id, char const *name)
+  {
+    auto const *mo = jqt::object(id)->metaObject();
+    std::vector<std::string> found;
+    for(int i = 0; i < mo->methodCount(); ++i)
+    {
+      auto const m = mo->method(i);
+      if(m.name() == name) found.emplace_back(m.methodSignature().toStdString());
+    }
+    if(found.size() == 1) return found.front();
+    if(found.empty())
+      throw std::runtime_error("unknown method " + std::string(name) + " on " + mo->className());
+    std::string all;
+    for(auto const &f : found) all += (all.empty() ? "" : ", ") + f;
+    throw std::runtime_error("method " + std::string(name) + " is overloaded (" + all
+                             + "); pass the exact signature string");
   }
 
   // Public Qt API; direct call on the object's GUI thread. Supported

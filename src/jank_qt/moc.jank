@@ -2,6 +2,7 @@
   "Optional moc-backed C++ declarations and a typed QObject DSL.
    Native type declarations are fixed; slot behavior resolves live jank vars."
   (:require [jank-qt.core :as qt]
+            [jank-qt.convert :as c]
             [jank-qt.qobject :as qobject]
             [jank-qt.widget :as widget])
   (:include "jank_qt/moc.hpp" "jank_qt/qobject.hpp"))
@@ -50,15 +51,24 @@
     (apply v self args))
   nil)
 
+(defn- signature [id m]
+  (if (keyword? m)
+    (qt/gui #(cpp/jqt_qobject.signature_of (cpp/cast cpp/long id) (c/qt-name m)))
+    m))
+
 (defn invoke!
-  "Call a void Qt method using its exact native signature, on the GUI thread.
-   Supported argument types match defqobject. Example: (invoke! c \"advance()\")."
-  [id signature & args]
-  (qt/gui #(cpp/jqt_qobject.invoke (cpp/cast cpp/long id) signature (vec args) false))
+  "Call a void Qt method on the GUI thread, by keyword or exact signature:
+   (invoke! c :advance), (invoke! c :reset-value 3), (invoke! c \"advance()\").
+   Keywords fail for overloaded methods. Argument types match defqobject."
+  [id m & args]
+  (let [s (signature id m)]
+    (qt/gui #(cpp/jqt_qobject.invoke (cpp/cast cpp/long id) s (vec args) false)))
   nil)
 
 (defn emit!
-  "Emit a native signal using its exact signature. Does not update properties."
-  [id signature & args]
-  (qt/gui #(cpp/jqt_qobject.invoke (cpp/cast cpp/long id) signature (vec args) true))
+  "Emit a native signal by keyword (:changed) or exact signature. Does not
+   update properties."
+  [id m & args]
+  (let [s (signature id m)]
+    (qt/gui #(cpp/jqt_qobject.invoke (cpp/cast cpp/long id) s (vec args) true)))
   nil)

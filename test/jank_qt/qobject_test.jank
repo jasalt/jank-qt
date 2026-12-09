@@ -126,6 +126,11 @@ inline void press(long long id, double x, double y) {
             (assert (= [3] @taps)))
           (moc/invoke! repeated "resetValue(int)" 9)
           (assert (= 9 (qt/get repeated :value)))
+          ;; Keywords name methods and signals; overloads need signatures.
+          (moc/invoke! repeated :reset-value 4)
+          (assert (= 4 (qt/get repeated :value)))
+          (assert (rejects? #(moc/invoke! repeated :no-such-method)))
+          (assert (rejects? #(moc/invoke! repeated :destroyed)))   ; QObject::destroyed is overloaded
           (assert (= "DslCounter" (:class (qt/info c))))
           (assert (= :int (get-in (qt/describe c) [:props :value])))
           (assert (contains? (:signals (qt/describe c)) :changed))
