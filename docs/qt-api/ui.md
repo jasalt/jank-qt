@@ -79,6 +79,9 @@ for that build is destroyed first.
   rejected before mutation. If applying a valid description fails after Qt
   was modified, the next successful render replaces the root. Re-read
   `ui/root` and `ui/ids`; Qt-local state is not preserved on that recovery.
+  A mount inside a parent layout is re-added at the end of that layout.
+- `:cell` applies only to children of a `:grid` layout; elsewhere it is
+  ignored.
 - For widget-owned background work, pass `{:owner id}` to `task/start!`. The
   task is cancelled when a render removes the widget.
 

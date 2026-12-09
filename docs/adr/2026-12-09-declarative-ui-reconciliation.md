@@ -92,7 +92,7 @@ A throwing view (or a prop write that fails during reconciliation) goes to
 `qt/on-error` with `:phase :render`. Under `{:on-error :quit}` it stops the
 loop. The rendered tree keeps its last good state. A failure part-way through
 reconciliation can leave the tree partly updated; the next successful render
-converges it.
+rebuilds the root (see the 2026-12-09 amendment below).
 
 ### Effects, tasks and resources
 
@@ -127,6 +127,8 @@ apply step can instead leave partial Qt effects. Rather than diff against
 stale bookkeeping, the mount marks itself dirty and replaces its root on the
 next successful render. Widget identity and local state are not preserved in
 this recovery case. Construction failures dispose of partial new roots.
+A mount inside a parent layout gets its rebuilt root appended to that
+layout, so it may not keep its earlier position among siblings.
 
 ## Alternatives considered
 
