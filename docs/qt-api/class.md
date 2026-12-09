@@ -107,3 +107,38 @@ subclasses pick up a new base version only when they are redefined.
 In practice: on `:generated` and `:moc`, iterate on handlers and restart for
 shape changes. Use `:runtime` while the shape is still changing, then move to
 `:moc` or `:generated` once it settles, if the spec fits their limits.
+
+## Whole programs on `:runtime`
+
+An application can use `:runtime` as its only class backend, PySide-style:
+native widgets for the UI, runtime classes for state and logic (models,
+controllers, services). `./dev pyside-style-demo` is built this way.
+
+Runtime classes always root at QObject, so widget-side customization comes
+from public-header helpers instead of subclasses:
+
+| Need | Use |
+|---|---|
+| UI | whitelisted native widgets via `qt/make` (properties, signals, layouts) |
+| Mouse, key, resize, close events | `qt/on-event!` |
+| Custom drawing | [`paint/make`](paint.md) |
+| List model | [`model/make`](model.md) |
+| Per-object jank data | `qt/state`, `qt/swap-state!` |
+
+Use `:generated` or `:moc` instead when you need a real widget subclass, a
+virtual those helpers don't cover, or no dependency on private headers.
+
+Limits of an all-`:runtime` program:
+
+- Classes exist only after Qt starts, so they are defined in `run!` setup,
+  not at namespace load.
+- No QML registration or enums. Runtime classes aren't registered with
+  `QMetaType`, so they can't be signal/slot argument types or pass by pointer
+  through queued cross-thread connections.
+- Qt private API (`QMetaObjectBuilder`): no stable ABI, tested with Qt 6.11.2,
+  and users need matching private headers. The backend is experimental.
+- New widget types still mean a `JQT_CLASSES` entry and a rebuild, whatever
+  the backend.
+
+AOT builds (`./run dynamic-demo`) and the full REPL workflow, including
+class versions, work.
