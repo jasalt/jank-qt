@@ -2,7 +2,7 @@
   (:require [jank-qt.core :as qt]
             [jank-qt.model :as model]
             [jank-qt.model-demo :as demo])
-  (:include "jank_qt/model.hpp"))
+  (:include "jank_qt/model.hpp" "gc/gc.h"))
 
 (cpp/raw "namespace jqt_model_test {
 inline jqt::object_ref error_message(jank::error_ref e) { return jqt::make_box(e->message); }
@@ -16,6 +16,8 @@ inline int item_flags(long long id, int row) {
 inline void select(long long view, int row) {
   auto *v = qobject_cast<QAbstractItemView *>(jqt::object(view));
   v->setCurrentIndex(v->model()->index(row, 0)); }
+inline void churn() {
+  for(int k{}; k < 10; ++k) { for(int i{}; i < 20000; ++i) jqt::make_box(\"garbage\"); GC_gcollect(); GC_invoke_finalizers(); } }
 inline void click(long long id) { qobject_cast<QAbstractButton *>(jqt::object(id))->click(); } }")
 
 (defn- row-count [id] (cpp/jqt_model_test.rows (cpp/cast cpp/long id)))
@@ -76,6 +78,33 @@ inline void click(long long id) { qobject_cast<QAbstractButton *>(jqt::object(id
     (assert (thrown (fn [] (model/insert! m 9 9 #(identity nil)))))
     (qt/destroy! m)))
 
+;; E2: jank values Qt can't represent (functions, atoms) pass through a
+;; QVariant unchanged and stay alive while only Qt holds them.
+(defn- opaque-value-tests []
+  (let [counter (atom 0)
+        stored (atom nil)
+        m (model/make {:row-count (fn [_] 1)
+                       :data (fn [_ _ role]
+                               (case role
+                                 :display "row"
+                                 256 (fn [x] (+ x (swap! counter inc)))
+                                 nil))
+                       :set-data (fn [_ _ role value]
+                                   (when (= role :edit) (reset! stored value) true))})
+        user 256]
+    (let [f (value m 0 user)]
+      (assert (fn? f))
+      (assert (= 11 (f 10))))
+    ;; Qt holds the only reference across collections.
+    (assert (write m 0 :edit (atom :payload)))
+    (let [held (fn [] (cpp/jqt_model_test.churn) @@stored)]
+      (assert (= :payload (held))))
+    (let [w (qt/make :QLabel {})]
+      (assert (write m 0 :edit {:nested [inc]}))
+      (assert (= 3 ((first (get @stored "nested")) 2)))
+      (qt/destroy! w))
+    (qt/destroy! m)))
+
 (defn- demo-tests [passed]
   (let [w (demo/make-ui)
         {:keys [view model]} @demo/ui-state]
@@ -110,7 +139,8 @@ inline void click(long long id) { qobject_cast<QAbstractButton *>(jqt::object(id
 
 (defn -main [& _]
   (let [passed (atom false)]
-    (qt/run! (fn [] (checked (fn [] (println "model: API tests") (api-tests) (println "model: demo tests") (demo-tests passed)))) {:on-error :quit})
+    (qt/run! (fn [] (checked (fn [] (println "model: API tests") (api-tests)
+    (opaque-value-tests) (println "model: demo tests") (demo-tests passed)))) {:on-error :quit})
     (assert (zero? @failures))
     (assert @passed)
     (println "QAbstractListModel virtual forwarding and demo passed")))

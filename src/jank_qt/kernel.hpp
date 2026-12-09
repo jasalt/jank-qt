@@ -60,6 +60,42 @@
 #include <vector>
 
 #include "convert.hpp"
+#include <gc/gc.h>
+#include <memory>
+
+namespace jqt
+{
+  /* A jank value held only by Qt, inside a QVariant (experiment E2). The GC
+   * doesn't scan Qt's heap, so the reference lives in an uncollectable cell:
+   * the value stays reachable while any QVariant copy exists and becomes
+   * collectable when the last copy goes away. */
+  struct rooted_value
+  {
+    struct cell
+    {
+      jank::runtime::object_ref value;
+    };
+    std::shared_ptr<cell> c;
+
+    rooted_value() = default;
+    explicit rooted_value(jank::runtime::object_ref v)
+      : c{ new(GC_malloc_uncollectable(sizeof(cell))) cell{ v }, [](cell *p) {
+            p->~cell();
+            GC_free(p);
+          } }
+    {
+    }
+    jank::runtime::object_ref get() const
+    {
+      return c ? c->value : jank::runtime::object_ref{ jank::runtime::jank_nil };
+    }
+    friend bool operator==(rooted_value const &a, rooted_value const &b)
+    {
+      return a.c == b.c || jank::runtime::equal(a.get(), b.get());
+    }
+  };
+}
+Q_DECLARE_METATYPE(jqt::rooted_value)
 
 namespace jqt
 {
@@ -335,6 +371,7 @@ namespace jqt
       case QMetaType::QVariant: return to_jank(v.value<QVariant>()); // nested variant
       case QMetaType::Nullptr: case QMetaType::UnknownType: return jank_nil;
       default:
+        if(v.metaType() == QMetaType::fromType<rooted_value>()) return v.value<rooted_value>().get();
         if(v.metaType().flags() & QMetaType::PointerToQObject)
         {
           auto *o{ *static_cast<QObject *const *>(v.constData()) };
@@ -348,6 +385,8 @@ namespace jqt
   // Generic jank -> QVariant: nil, booleans, integers, reals, strings,
   // keywords (as names), vectors/lists/sets -> QVariantList,
   // maps -> QVariantMap (keys stringified; keywords without ':').
+  // Anything else (functions, atoms, records, resources) is kept as the
+  // jank value itself (rooted_value), opaque to Qt; to_jank returns it.
   inline QVariant to_variant(object_ref value, int depth = 0)
   {
     using namespace jank::runtime;
@@ -387,7 +426,7 @@ namespace jqt
       for(auto it{ seq(value) }; it.is_some(); it = next(it)) l.push_back(to_variant(first(it), depth + 1));
       return l;
     }
-    throw std::runtime_error{ "jank-qt: cannot convert " + std::string{ to_code_string(value).c_str() } + " to a Qt value" };
+    return QVariant::fromValue(rooted_value{ value });
   }
 
   // A QVariant whose metaType() is exactly `type`. For type QVariant the

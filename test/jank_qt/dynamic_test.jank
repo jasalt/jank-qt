@@ -127,7 +127,10 @@
     (assert (= {"x" {"y" "z"}} (qt/get o :options)))
     (assert (rejects? #(qt/set! o :items {:not "a list"})))
     (assert (rejects? #(qt/set! o :options [1])))
-    (assert (rejects? #(qt/set! o :anything (atom 1))))
+    ;; Values Qt can't represent pass through unchanged (E2).
+    (let [a (atom 1)]
+      (qt/set! o :anything a)
+      (assert (identical? a (qt/get o :anything))))
     ;; QObject* properties use handles and clear when the target dies.
     (qt/on! o :target-changed #(swap! targets conj %))
     (qt/set! o :target other)
