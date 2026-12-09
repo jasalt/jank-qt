@@ -23,6 +23,23 @@
 (moc/defqobject DslRepeat (property value :int)
   (slot resetValue [value :int] #'demo/reset-counter!))
 
+(defn press! [self e] (qt/set! self :presses (inc (qt/get self :presses))) (qt/assoc-state! self :at [(:x e) (:y e)]) true)
+(defn pad-hint [_] {:width 150 :height 60})
+
+;; :moc backend for one class: a QWidget base, curated virtual overrides
+;; (shared with defwidget) and new properties and signals (experiment E4).
+(moc/defqobject DslPad
+  (extends :QWidget)
+  (override :size-hint #'pad-hint)
+  (override :mouse-press-event #'press!)
+  (property presses :int {:notify pressed})
+  (signal tapped [x :int]))
+
+(cpp/raw "namespace jqt_qobject_test {
+inline void press(long long id, double x, double y) {
+  QMouseEvent e{ QEvent::MouseButtonPress, QPointF{ x, y }, QPointF{ x, y }, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier };
+  QCoreApplication::sendEvent(jqt::object(id), &e); } }")
+
 (defn rejects? [f]
   (try (f) false
        (catch cpp/jank.runtime.object_ref _ true)
@@ -40,6 +57,19 @@
                  '((whatever x []))]]
     (assert (rejects? #(generator/source "test" 'Validation forms))))
   (assert (rejects? #(generator/source "test" 'bad-name '())))
+  ;; Class shape: base and overrides.
+  (doseq [forms ['((extends :QLabel))                               ; unsupported base
+                 '((extends :QWidget) (extends :QWidget))          ; twice
+                 '((override :size-hint #'pad-hint))               ; needs a widget base
+                 '((extends :QWidget) (override :nope #'pad-hint)) ; unknown override
+                 '((extends :QWidget) (override :data #'pad-hint)) ; not a QWidget virtual
+                 '((extends :QWidget) (override :size-hint #'a) (override :size-hint #'b))
+                 '((extends :QAbstractListModel))]]                ; missing required overrides
+    (assert (rejects? #(generator/source "test" 'Shape forms)) (pr-str forms)))
+  (let [source (generator/source "test" 'Shaped '((extends :QWidget) (override :size-hint #'pad-hint)))]
+    (assert (str/includes? source "class Shaped final : public QWidget"))
+    (assert (str/includes? source "QSize sizeHint() const override"))
+    (assert (str/includes? source "register_generated<Shaped>")))
   (let [source (generator/source "test" 'Valid
                  '((property value :int) (slot advance [] #'handler)))]
     (assert (str/includes? source "NOTIFY valueChanged"))
@@ -81,6 +111,19 @@
               changes (atom [])
               payload (atom nil)
               pings (atom 0)]
+          (let [pad (qt/make :DslPad {} window)
+                pressed (atom [])
+                taps (atom [])]
+            (assert (= {:width 150 :height 60} (qt/get pad :size-hint)))
+            (assert (contains? (:props (qt/describe pad)) :enabled))   ; a real QWidget
+            (qt/on! pad :pressed #(swap! pressed conj %))
+            (qt/on! pad :tapped #(swap! taps conj %))
+            (cpp/jqt_qobject_test.press pad (cpp/cast cpp/double 4) (cpp/cast cpp/double 5))
+            (assert (= 1 (qt/get pad :presses)))
+            (assert (= [1] @pressed))
+            (assert (= [4.0 5.0] (qt/state pad :at)))
+            (moc/emit! pad "tapped(int)" 3)
+            (assert (= [3] @taps)))
           (moc/invoke! repeated "resetValue(int)" 9)
           (assert (= 9 (qt/get repeated :value)))
           (assert (= "DslCounter" (:class (qt/info c))))

@@ -2,7 +2,8 @@
   "Optional moc-backed C++ declarations and a typed QObject DSL.
    Native type declarations are fixed; slot behavior resolves live jank vars."
   (:require [jank-qt.core :as qt]
-            [jank-qt.qobject :as qobject])
+            [jank-qt.qobject :as qobject]
+            [jank-qt.widget :as widget])
   (:include "jank_qt/moc.hpp" "jank_qt/qobject.hpp"))
 
 (defmacro raw
@@ -16,23 +17,31 @@
 
 (defmacro defqobject
   "Define a moc-backed QObject class, registered for qt/make.
+   (extends :QWidget)                       ; default QObject
+   (override :size-hint #'hint)             ; jank-qt.widget/overrides
    (property value :int {:default 0 :notify changed})
    (signal changed [value :int])
    (slot advance [] #'advance!)
    (invokable reset [value :int] #'reset!)
    Handlers receive this object's handle followed by converted arguments.
    Supported types: :int, :double, :bool, :string. Methods return void.
-   Names are native identifiers; class declarations require a fresh process
-   when reloaded. Redefine handler vars instead."
+   extends takes the bases defwidget supports; override handlers follow
+   defwidget's rules (vars are live, :default/nil/errors use the base).
+   Names are native identifiers. Reloading with the same declarations only
+   re-installs override handlers; a changed declaration needs a fresh
+   process. Redefine handler vars instead."
   [class-name & declarations]
   (let [source (qobject/source (str (ns-name *ns*)) class-name declarations)
         fingerprint (hash source)
         guard (str "JQT_DEFQOBJECT_" class-name)
-        generated (cpp/jqt_moc.generate source "")]
-    (list 'cpp/raw
-          (str "#ifndef " guard "\n#define " guard " " fingerprint "ULL\n"
-               generated "\n#elif " guard " != " fingerprint "ULL\n"
-               "#error defqobject declaration changed: restart the process\n#endif\n"))))
+        generated (cpp/jqt_moc.generate source "")
+        overrides (:overrides (qobject/shape class-name declarations))]
+    `(do ~(list 'cpp/raw
+                (str "#ifndef " guard "\n#define " guard " " fingerprint "ULL\n"
+                     generated "\n#elif " guard " != " fingerprint "ULL\n"
+                     "#error defqobject declaration changed: restart the process\n#endif\n"))
+         ~(when (seq overrides) `(widget/install! ~(name class-name) ~overrides))
+         nil)))
 
 (defn dispatch-slot! [ns-name var-name self args]
   (let [s (symbol ns-name var-name)

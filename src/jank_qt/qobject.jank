@@ -1,7 +1,8 @@
 (ns jank-qt.qobject
   "Validation and C++ source generation for the moc-backed QObject DSL."
   (:require [clojure.string :as str]
-            [jank-qt.convert :as c]))
+            [jank-qt.convert :as c]
+            [jank-qt.widget :as widget]))
 
 (def types {:int "int" :double "double" :bool "bool" :string "QString"})
 
@@ -71,7 +72,44 @@
                (merge {:kind :slot :name n :params (parameters a)} (callback ns-name b)))
       invokable (do (when-not (= 4 (count form)) (fail! "invokable requires parameters and a var" {:form form}))
                     (merge {:kind :invokable :name n :params (parameters a)} (callback ns-name b)))
-      (fail! "unknown declaration (use signal, property, slot, invokable)" {:form form}))))
+      (fail! "unknown declaration (use extends, override, signal, property, slot, invokable)" {:form form}))))
+
+;; (extends :QWidget) and (override :size-hint handler) are parsed apart from
+;; the member declarations: they choose the base and the curated virtual
+;; overrides shared with jank-qt.widget/defwidget.
+(defn- class-shape [forms]
+  (let [kind #(when (seq? %) (first %))
+        extends (filter #(= 'extends (kind %)) forms)
+        overrides (filter #(= 'override (kind %)) forms)]
+    (when (< 1 (count extends)) (fail! "only one extends declaration" {:forms extends}))
+    (doseq [e extends]
+      (when-not (and (= 2 (count e)) (keyword? (second e)))
+        (fail! "extends syntax is (extends :QWidget)" {:form e})))
+    (doseq [o overrides]
+      (when-not (and (= 3 (count o)) (keyword? (second o)))
+        (fail! "override syntax is (override :key handler)" {:form o})))
+    (let [ks (map second overrides)]
+      (when-not (= (count ks) (count (distinct ks)))
+        (fail! "duplicate override" {:overrides ks})))
+    {:base (or (second (first extends)) :QObject)
+     :overrides (into {} (map (fn [[_ k h]] [k h]) overrides))
+     :members (remove #(contains? #{'extends 'override} (kind %)) forms)}))
+
+(defn shape
+  "The base keyword and {override-key handler-form} of a defqobject body,
+   validated against jank-qt.widget's override registry."
+  [class-name forms]
+  (let [{:keys [base overrides] :as s} (class-shape forms)]
+    (when (not= :QObject base)
+      (when-not (widget/base-class base)
+        (fail! (str "unsupported base " base) {:class class-name :base base
+                                               :supported (conj (set (keys @#'widget/base-classes)) :QObject)})))
+    (when (and (= :QObject base) (seq overrides))
+      (fail! "override requires (extends :QWidget) or another supported base" {:class class-name}))
+    (when (seq overrides) (widget/check-overrides! class-name base overrides))
+    (when (and (not= :QObject base) (empty? overrides))
+      (widget/check-overrides! class-name base {}))
+    s))
 
 (defn- args-source [d]
   (str/join ", " (map #(str (:cpp %) " " (:name %)) (:params d))))
@@ -88,6 +126,11 @@
    Class names and member names are native identifiers, not kebab-case."
   [ns-name class-name forms]
   (let [class-name (identifier class-name)
+        {:keys [base overrides members]} (shape class-name forms)
+        forms members
+        generated? (not= :QObject base)
+        b (if generated? (:cpp (widget/base-class base)) "QObject")
+        header (if generated? (:header (widget/base-class base)) "QObject")
         ds (mapv (fn [form]
                    (let [d (declaration ns-name form)]
                      (if (contains? #{:slot :invokable} (:kind d))
@@ -109,12 +152,19 @@
                       (map #(str "m_" (:name %)) props) (map :name signals) (map :method methods))]
     (when-not (= (count names) (count (distinct names)))
       (fail! "duplicate or conflicting generated member name (overloads not supported)" {:class class-name}))
-    (str "#include <QObject>\n#include <QString>\n#ifndef Q_MOC_RUN\n#include <jank_qt/qobject.hpp>\n#endif\n"
-         "class " class-name " final : public QObject {\nQ_OBJECT\n"
+    (str "#include <QObject>\n#include <" header ">\n#include <QString>\n#ifndef Q_MOC_RUN\n#include <jank_qt/qobject.hpp>\n"
+         (when generated? "#include <jank_qt/widget.hpp>\n")
+         "#endif\n"
+         "class " class-name " final : public " b " {\nQ_OBJECT\n"
          (apply str (for [p props]
                       (str "Q_PROPERTY(" (:cpp p) " " (:name p) " READ " (:name p)
                            " WRITE set" (c/pascal (:name p)) " NOTIFY " (:notify p) ")\n")))
          "public:\n"
+         (when generated?
+           (str "using " b "::" (last (str/split b #"::")) ";\nbool jqt_ready{};\n"
+                "#ifndef Q_MOC_RUN\n"
+                (apply str (for [k (sort (keys overrides))] (str (widget/override-source class-name b k) "\n")))
+                "#endif\n"))
          (apply str (for [p props]
                       (str (:cpp p) " " (:name p) "() const { return m_" (:name p) "; }\n"
                            "void set" (c/pascal (:name p)) "(" (:cpp p) " value) { if(m_" (:name p)
@@ -123,4 +173,6 @@
          "signals:\n" (apply str (map #(str "void " (:name %) "(" (args-source %) ");\n") signals))
          "private:\n" (apply str (map #(str (:cpp %) " m_" (:name %) " = " (:default %) ";\n") props))
          "};\n#ifndef Q_MOC_RUN\nnamespace { const bool register_" class-name
-         " = jqt::register_class(" (pr-str class-name) ", +[]() -> QObject* { return new " class-name "; }); }\n#endif\n")))
+         (if generated?
+           (str " = jqt_widget::register_generated<" class-name ">(" (pr-str class-name) "); }\n#endif\n")
+           (str " = jqt::register_class(" (pr-str class-name) ", +[]() -> QObject* { return new " class-name "; }); }\n#endif\n")))))
