@@ -184,16 +184,29 @@ inline void resize(long long id, int w, int h) { static_cast<QWidget*>(jqt::obje
                 (cpp/jqt_test.click (cpp/cast cpp/long button))
                 (check "runtime reporter exception is isolated" true (qt/running?))
                 (reset! qt/on-error (fn [e ctx] (swap! errors conj [(ex-message e) ctx]))))
-           #(let [r (qt/make :QPushButton {} (:w @state))]
+           #(let [r (qt/make :QPushButton {} (:w @state))
+                  f (fn [] :callable)]
+              (check "empty state" {} (qt/state r))
+              (check "assoc-state!" {:count 1 :f f} (qt/assoc-state! r :count 1 :f f))
+              (check "swap-state!" 3 (:count (qt/swap-state! r update :count + 2)))
+              (check "state key" 3 (qt/state r :count))
+              (check "state not-found" :none (qt/state r :missing :none))
+              (check "state keeps any jank value" :callable ((qt/state r :f)))
+              (check "state on unknown id throws" 999999
+                     (:id (ex-data (thrown (fn [] (qt/state 999999))))))
               (qt/on! r :clicked (fn []))
               (qt/destroy! r)
               (swap! state assoc :dead r))
            #(let [r (:dead @state)]
               (check "destruction" [false false] [(qt/alive? r) (:alive? (qt/info r))])
-              (check "destruction forgets handlers" false (contains? (qt/handlers r) :clicked)))
+              (check "destruction forgets handlers" false (contains? (qt/handlers r) :clicked))
+              (check "destruction forgets state" false (contains? @@#'qt/object-state r))
+              (check "state on dead object throws" r (:id (ex-data (thrown (fn [] (qt/state r)))))))
            #(let [r (:r @state)]
               (future (dotimes [i 100] (qt/set! r :value i) (qt/get r :value))
                       (swap! state assoc :dead-msg (ex-message (thrown (fn [] (qt/get 999999 :text)))))
+                      (qt/assoc-state! r :from-worker true)
+                      (swap! state assoc :worker-state (qt/state r :from-worker))
                       (swap! state assoc :cross (qt/get r :value))))
            #(do (qt/later! (fn [] (cpp/usleep 30000)))
                 (future
@@ -206,6 +219,7 @@ inline void resize(long long id, int w, int h) { static_cast<QWidget*>(jqt::obje
               (check "counter example" "Count: 1" (qt/get l :text))))
            #(if-let [value (:cross @state)]
               (do (check "cross-thread calls" 99.0 value)
+                  (check "state from worker thread" true (:worker-state @state))
                   (check "C++ error message" "jank-qt: dead or unknown object id 999999" (:dead-msg @state)))
               :wait)]
           ran)))

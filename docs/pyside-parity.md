@@ -9,7 +9,7 @@ PySide application patterns. Ordered by how often a gap blocks real apps.
 | 1 | Multiple handlers per signal | cheap | done (keyed handlers) |
 | 2 | Event hooks via event filters | cheap | done (`on-event!`) |
 | 3 | QVariant / list / map / QObject* types | moderate | done |
-| 4 | Per-object jank state | cheap | planned |
+| 4 | Per-object jank state | cheap | done (`qt/state`) |
 | 5 | Model base classes (QAbstractListModel) | per-class native wrapper | open |
 | 6 | Widget base classes, paintEvent | per-class native wrapper | open |
 | 7 | Threads / queued delivery | needs design | open |
@@ -55,9 +55,11 @@ QByteArray, lists/dicts, enums/flags, QObject*, and arbitrary Python objects.
 
 ## 3. Per-object jank state
 
-`self.foo = anything` is natural in Python. Here state lives in typed
-properties or atoms keyed by id. Feasible: a kernel-managed per-object jank
-map cleared on destruction.
+`self.foo = anything` is natural in Python. **Done:** `qt/state`,
+`qt/assoc-state!` and `qt/swap-state!` attach any jank value to any live
+object. State lives in a jank atom keyed by handle (Qt holds no jank
+references) and is dropped by the existing destruction hook. Use properties
+when the value must be visible to Qt (bindings, NOTIFY, introspection).
 
 ## 4. Multiple connections per signal
 

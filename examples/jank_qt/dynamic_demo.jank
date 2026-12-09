@@ -6,7 +6,12 @@
 (defonce counter (atom nil))
 (defonce label (atom nil))
 
-(defn advance-counter! [self] (qt/set! self :value (inc (qt/get self :value))))
+;; Typed, observable data is a property; free-form jank data is object state
+;; (PySide's self.history), cleared automatically when the object dies.
+(defn advance-counter! [self]
+  (let [n (inc (qt/get self :value))]
+    (qt/swap-state! self update :history (fnil conj []) n)
+    (qt/set! self :value n)))
 (defn scaled [self factor] (* factor (qt/get self :value)))
 (defn advance! [] (dynamic/invoke! @counter "advance()"))
 (defn changed! [value]
@@ -18,6 +23,8 @@
    :slots [{:name "advance" :handler #'advance-counter!}]
    :methods [{:name "scaled" :params [:int] :result :int
               :handler 'jank-qt.dynamic-demo/scaled}]})
+
+(defn history [] (qt/state @counter :history []))
 
 (defn ui []
   (let [cls (dynamic/define! "RuntimeCounter" spec)

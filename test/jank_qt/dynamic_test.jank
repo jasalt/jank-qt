@@ -185,6 +185,7 @@
     (assert (= "RuntimeCounter" (:class (qt/info c))))
     (demo/advance!)
     (assert (= 1 (qt/get c :value)))
+    (assert (= [1] (demo/history)))
     (assert (= "Runtime property: 1, scaled(10): 10" (qt/get @demo/label :text)))
     (let [old @#'demo/advance-counter!]
       (try

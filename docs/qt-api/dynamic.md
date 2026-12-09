@@ -61,6 +61,9 @@ the class keyword for `qt/make`.
 - Not bindable (`QProperty`) and no custom getter/setter hooks; observe changes
   through NOTIFY.
 
+Free-form jank data that Qt never needs to see belongs in object state
+(`qt/swap-state!`, `qt/state`) rather than a `:variant` property.
+
 ### Slots and methods
 
 - `:slots` and `:methods` (Q_INVOKABLE equivalents) take a handler var or a

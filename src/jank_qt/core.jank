@@ -11,6 +11,8 @@
 (defonce ^:private live-handlers (atom {}))
 ;; {id {event-type-int f}}
 (defonce ^:private event-handlers (atom {}))
+;; {id state-map}: arbitrary jank data attached to live objects.
+(defonce ^:private object-state (atom {}))
 (defonce ^:private pending (atom {}))
 (defonce ^:private last-job (atom 0))
 (defonce ^:private started? (atom false))
@@ -105,6 +107,7 @@
 (defn forget! [id]
   (swap! live-handlers dissoc id)
   (swap! event-handlers dissoc id)
+  (swap! object-state dissoc id)
   nil)
 
 (defn callback-error! [value kind message ctx id]
@@ -378,6 +381,31 @@
                   (fn [m] (let [left (drop-handler (get-in m [id index]) k)]
                             (if left (assoc-in m [id index] left) (update m id dissoc index)))))))
    nil))
+
+(defn- live! [id]
+  (when-not (and (integer? id) (cpp/jqt.alive id))
+    (throw (ex-info (str "jank-qt: dead or unknown object id " id) {:id id}))))
+
+(defn state
+  "Jank data attached to a live object (PySide's self.attr), as a map.
+   Any jank value is allowed; nothing is stored in Qt. Cleared when the
+   object is destroyed. (state id k) / (state id k not-found) read one key."
+  ([id] (gui #(do (live! id) (clojure.core/get @object-state id {}))))
+  ([id k] (clojure.core/get (state id) k))
+  ([id k not-found] (clojure.core/get (state id) k not-found)))
+
+(defn swap-state!
+  "Atomically apply (f state args...) to an object's state map; returns the
+   new map. Runs on the GUI thread, like every object operation."
+  [id f & args]
+  (gui #(do (live! id)
+            (clojure.core/get (swap! object-state (fn [m] (assoc m id (apply f (clojure.core/get m id {}) args))))
+                              id))))
+
+(defn assoc-state!
+  "Set state keys on a live object; returns the new state map."
+  [id k v & kvs]
+  (apply swap-state! id assoc k v kvs))
 
 (defn- event-type [k]
   (let [t (cpp/jqt.event_type (c/pascal (name k)))]
