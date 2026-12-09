@@ -160,7 +160,7 @@
     (assoc node :id id
                 :children (mapv #(create-tree! % id ids) (:children node)))))
 
-(defn- update-props! [id old new]
+(defn- update-props-changed! [id old new]
   (let [old-qt (qt-props old) new-qt (qt-props new)
         changed (into {} (remove (fn [[k v]] (and (contains? old-qt k) (= v (get old-qt k))))) new-qt)]
     ;; Omitted props are left as they are; nil resets (qt/set! semantics).
@@ -175,11 +175,16 @@
     (doseq [signal (keys (:on old)) :when (not (contains? (:on new) signal))]
       (qt/off! id signal ::on))))
 
+(defn- update-props! [id old new]
+  (when-not (= old new)
+    (update-props-changed! id old new)))
+
 (declare reconcile! render!)
 
 (defn- reconcile-children! [id old-children new-children ids stats]
   (check-keys! new-children)
-  (let [old-by-key (zipmap (node-key old-children) old-children)
+  (let [old-keys (node-key old-children)
+        old-by-key (zipmap old-keys old-children)
         new-keys (node-key new-children)
         result (mapv (fn [k node]
                        (if-let [old (get old-by-key k)]
@@ -193,8 +198,9 @@
       ;; Out of the layout now; deletion is deferred.
       (cpp/jqt.layout_remove id (:id old))
       (qt/destroy! (:id old)))
-    ;; Layout order follows the description.
-    (when (cpp/jqt.has_layout id)
+    ;; Layout order follows the description. Same keys in the same order
+    ;; means nothing moved, so skip asking Qt.
+    (when (and (not= old-keys new-keys) (cpp/jqt.has_layout id))
       (doseq [[i child] (map-indexed vector result)
               :let [cid (:id child) props (:props child)]]
         (if (:cell props)

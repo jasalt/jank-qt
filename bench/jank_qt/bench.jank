@@ -1,12 +1,13 @@
 (ns jank-qt.bench
-  "Benchmarks B1-B6 from docs/pyside-improvement.md. Run with ./run bench,
-   or ./run bench B3 B5 for some cases (B7 waits for phase 5).
+  "Benchmarks B1-B7 from docs/pyside-improvement.md. Run with ./run bench,
+   or ./run bench B3 B5 for some cases.
    Prints one line per case: name, iterations, microseconds per iteration.
    Numbers are for comparing cases on one machine, not absolute targets."
   (:require [jank-qt.core :as qt]
             [jank-qt.native :as n]
             [jank-qt.model :as model]
-            [jank-qt.paint :as paint])
+            [jank-qt.paint :as paint]
+            [jank-qt.ui :as ui])
   (:include "jank_qt/native.hpp" "jank_qt/widget.hpp" "QImage" "chrono"))
 
 (cpp/raw "namespace jqt_bench {
@@ -124,6 +125,36 @@ inline QStringList echo_list(QStringList const &l) { return l; } }")
     (bench "B6 2000-char string, explicit qstr/str" 5000 #(cpp/jqt.str (cpp/jqt.qstr s)))
     (bench "B6 1000-string vector, implicit" 500 #(cpp/jqt_bench.echo_list l))))
 
+(defn- timed
+  "Run f n times (no warm-up: B7 cases create and destroy many widgets)."
+  [label n f]
+  (let [start (now)]
+    (dotimes [_ n] (f))
+    (let [per (/ (- (now) start) n)]
+      (println (str (pad label 44) (lpad n 7) "  " (lpad (fixed2 (/ per 1000.0)) 12) " ms"))
+      per)))
+
+;; 1k nodes: 100 rows of [:QWidget hbox [:QLabel] … 9 labels], plus the root.
+(def b7-state (atom {:n 0 :order (vec (range 100))}))
+(defn- b7-view []
+  (let [{:keys [n order]} @b7-state]
+    [:QWidget {:layout :vbox}
+     (for [r order]
+       [:QWidget {:key r :layout :hbox}
+        (for [c (range 9)]
+          [:QLabel {:text (str r "/" c (when (and (= c 0) (= r (mod n 100))) " *"))}])])]))
+
+(defn- b7 []
+  (let [m (atom nil)]
+    (timed "B7 mount 1k nodes" 1 #(reset! m (ui/mount! nil b7-view)))
+    (timed "B7 view fn + parse" 20 #(ui/parse (b7-view)))
+    (timed "B7 render, nothing changed" 20 #(ui/render! @m))
+    (timed "B7 render, 2 labels changed" 20 #(do (swap! b7-state update :n inc) (ui/render! @m)))
+    (timed "B7 render, 100 keyed rows reversed" 4
+           #(do (swap! b7-state update :order (comp vec reverse)) (ui/render! @m)))
+    (timed "B7 build 1k nodes (no mount)" 1 #(qt/destroy! (:root (ui/build (b7-view)))))
+    (ui/unmount! @m)))
+
 (defn -main [& args]
   (let [only (set args)
         on? #(or (empty? only) (contains? only %))]
@@ -139,6 +170,7 @@ inline QStringList echo_list(QStringList const &l) { return l; } }")
           (when (on? "B4") (b4))
           (when (on? "B5") (b5 w))
           (when (on? "B6") (b6))
+          (when (on? "B7") (b7))
           ;; The worker's calls need the event loop; collect them last.
           (future @worker (qt/later! 0 qt/stop!)))))
     {:on-error :quit})))
