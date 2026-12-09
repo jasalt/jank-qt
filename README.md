@@ -9,7 +9,7 @@ The C++ interop and error/lifecycle patterns are adapted from **glimmer-qt** (MI
 `./dev moc-demo` demonstrates a custom QObject declared directly through
 `jank-qt.moc/raw`: moc runs during macro expansion, its output compiles through
 jank, and the generated signal calls a live jank var. No generated files or
-extra build step are needed. See [docs/moc.md](docs/moc.md) for the API,
+extra build step are needed. See [docs/qt-api/moc.md](docs/qt-api/moc.md) for the API,
 JIT/AOT findings, live-redefinition example, and limitations.
 
 ## D-Bus signal workbench
