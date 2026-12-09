@@ -35,9 +35,6 @@
                    (if (contains? keys :align-center)
                      (-> keys (disj :align-center) (conj :align-h-center :align-v-center))
                      keys)))
-    "size" {:width (nth v 0) :height (nth v 1)}
-    "point" {:x (nth v 0) :y (nth v 1)}
-    "rect" {:x (nth v 0) :y (nth v 1) :width (nth v 2) :height (nth v 3)}
     v))
 
 (defn- edit-distance [a b]

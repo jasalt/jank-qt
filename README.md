@@ -177,7 +177,10 @@ A keyword signal selects the overload with fewest arguments, so `:clicked` selec
 | `QSize` | `{:width w :height h}` |
 | `QPoint` | `{:x x :y y}` |
 | `QRect` | `{:x x :y y :width w :height h}` |
-| `QColor` | `"#rrggbb"` |
+| `QPointF`, `QSizeF`, `QRectF` | the same maps, with doubles |
+| `QColor` | `"#rrggbb"` (`"#aarrggbb"` when translucent); writes also take names and keywords such as `:dark-blue` |
+| `QStringList`, `QUrl` | vector of strings, string |
+| `QModelIndex` | `{:row r :column c :model id}`, or `nil` |
 | unsupported readable value | its string, or `nil` |
 
 Read-only properties (`describe` reports them as `:read-only`) read with the same conversions and throw on write. Writing `nil` resets a resettable property and otherwise throws. `set!` preserves Qt signal behavior; `set-quiet!` uses `QSignalBlocker`. Writes from a map occur in key order. Unknown properties and invalid values throw `ex-info` with `:class`, `:prop`, and `:suggestions`.

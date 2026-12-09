@@ -59,6 +59,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "convert.hpp"
+
 namespace jqt
 {
   using jank::runtime::object_ref;
@@ -99,7 +101,7 @@ namespace jqt
   inline void quit() { if(qApp) QCoreApplication::quit(); }
   inline bool app_exists() { return qApp != nullptr; }
   inline bool on_gui_thread() { return qApp && QThread::currentThread() == qApp->thread(); }
-  inline object_ref str(QString const &s) { return make_box(s.toUtf8().constData()); }
+  inline object_ref str(QString const &s) { return conv::string(s); }
   inline QString qstr(char const *s) { return QString::fromUtf8(s); }
 
   template <typename... Args>
@@ -248,14 +250,15 @@ namespace jqt
         kind = "int"; break;
       case QMetaType::Double: case QMetaType::Float: kind = "real"; break;
       case QMetaType::QString: kind = "string"; break;
-      case QMetaType::QSize: kind = "size"; break;
-      case QMetaType::QPoint: kind = "point"; break;
-      case QMetaType::QRect: kind = "rect"; break;
+      case QMetaType::QSize: case QMetaType::QSizeF: kind = "size"; break;
+      case QMetaType::QPoint: case QMetaType::QPointF: kind = "point"; break;
+      case QMetaType::QRect: case QMetaType::QRectF: kind = "rect"; break;
+      case QMetaType::QStringList: kind = "list"; break;
+      case QMetaType::QUrl: kind = "url"; break;
       case QMetaType::QColor: kind = "color"; break;
-      case QMetaType::QDate: case QMetaType::QTime: case QMetaType::QDateTime:
-      case QMetaType::QUrl: kind = "text"; break;
+      case QMetaType::QDate: case QMetaType::QTime: case QMetaType::QDateTime: kind = "text"; break;
       case QMetaType::QVariant: kind = "variant"; break;
-      case QMetaType::QVariantList: case QMetaType::QStringList: kind = "list"; break;
+      case QMetaType::QVariantList: kind = "list"; break;
       case QMetaType::QVariantMap: kind = "map"; break;
       default:
         if(p.metaType().flags() & QMetaType::PointerToQObject) kind = "object";
@@ -282,11 +285,16 @@ namespace jqt
           make_box(i.row()), make_box(i.column()),
           make_box(id_of(const_cast<QAbstractItemModel *>(i.model()))) }) : jank_nil;
       }
-      case QMetaType::QSize: return make_box<persistent_vector>(native_persistent_vector{ make_box(v.toSize().width()), make_box(v.toSize().height()) });
-      case QMetaType::QPoint: return make_box<persistent_vector>(native_persistent_vector{ make_box(v.toPoint().x()), make_box(v.toPoint().y()) });
-      case QMetaType::QRect: { auto r{ v.toRect() }; return make_box<persistent_vector>(native_persistent_vector{ make_box(r.x()), make_box(r.y()), make_box(r.width()), make_box(r.height()) }); }
-      case QMetaType::QColor: return str(v.value<QColor>().name(QColor::HexRgb));
-      case QMetaType::QVariantList: case QMetaType::QStringList:
+      case QMetaType::QSize: return conv::size(v.toSize());
+      case QMetaType::QSizeF: return conv::size(v.toSizeF());
+      case QMetaType::QPoint: return conv::point(v.toPoint());
+      case QMetaType::QPointF: return conv::point(v.toPointF());
+      case QMetaType::QRect: return conv::rect(v.toRect());
+      case QMetaType::QRectF: return conv::rect(v.toRectF());
+      case QMetaType::QColor: return conv::color(v.value<QColor>());
+      case QMetaType::QUrl: return conv::url(v.toUrl());
+      case QMetaType::QStringList: return conv::strings(v.toStringList());
+      case QMetaType::QVariantList:
       {
         native_persistent_vector out;
         for(auto const &x : v.toList()) out = out.push_back(to_jank(x));
@@ -438,6 +446,32 @@ namespace jqt
     if(quiet) blocker.emplace(o);
     return o->metaObject()->property(i).write(o, v);
   }
+  // Typed Qt value properties (geometry, QStringList, QUrl) through the shared
+  // converters. Returns false on a bad value, like the other writers.
+  inline bool write_converted(long long id, char const *name, object_ref value, bool quiet)
+  {
+    auto *o{ object(id) };
+    auto const i{ o->metaObject()->indexOfProperty(name) };
+    if(i < 0) return false;
+    QVariant v;
+    try
+    {
+      switch(o->metaObject()->property(i).typeId())
+      {
+        case QMetaType::QSize: v = conv::to_qsize(value); break;
+        case QMetaType::QSizeF: v = conv::to_qsizef(value); break;
+        case QMetaType::QPoint: v = conv::to_qpoint(value); break;
+        case QMetaType::QPointF: v = conv::to_qpointf(value); break;
+        case QMetaType::QRect: v = conv::to_qrect(value); break;
+        case QMetaType::QRectF: v = conv::to_qrectf(value); break;
+        case QMetaType::QStringList: v = conv::to_qstringlist(value); break;
+        case QMetaType::QUrl: v = conv::to_qurl(value); break;
+        default: return false;
+      }
+    }
+    catch(convert_error const &) { return false; }
+    return write_prop(id, name, v, quiet);
+  }
   // Generic write for variant/list/map/object properties. A QVariant
   // property receives the value itself, not a variant-wrapped variant.
   inline bool write_value(long long id, char const *name, object_ref value, bool quiet)
@@ -446,26 +480,18 @@ namespace jqt
     auto const i{ o->metaObject()->indexOfProperty(name) };
     if(i < 0) return false;
     auto const type{ o->metaObject()->property(i).metaType() };
-    if(type.id() == QMetaType::QStringList)
-    {
-      QStringList l;
-      for(auto const &x : typed_variant(value, QMetaType::fromType<QVariantList>()).toList())
-      {
-        if(x.typeId() != QMetaType::QString) throw std::runtime_error{ "jank-qt: expected strings" };
-        l.push_back(x.toString());
-      }
-      return write_prop(id, name, l, quiet);
-    }
+    if(type.id() == QMetaType::QStringList) return write_converted(id, name, value, quiet);
     return write_prop(id, name, type.id() == QMetaType::QVariant ? to_variant(value) : typed_variant(value, type), quiet);
   }
   inline bool write_bool(long long id, char const *p, bool v, bool q) { return write_prop(id, p, v, q); }
   inline bool write_real(long long id, char const *p, double v, bool q) { return write_prop(id, p, v, q); }
   inline bool write_int(long long id, char const *p, long long v, bool q) { return write_prop(id, p, QVariant::fromValue(v), q); }
   inline bool write_str(long long id, char const *p, char const *v, bool q) { return write_prop(id, p, qstr(v), q); }
-  inline bool write_size(long long id, char const *p, int w, int h, bool q) { return write_prop(id, p, QSize(w, h), q); }
-  inline bool write_point(long long id, char const *p, int x, int y, bool q) { return write_prop(id, p, QPoint(x, y), q); }
-  inline bool write_rect(long long id, char const *p, int x, int y, int w, int h, bool q) { return write_prop(id, p, QRect(x, y, w, h), q); }
-  inline bool write_color(long long id, char const *p, char const *v, bool q) { auto c{ QColor::fromString(qstr(v)) }; return c.isValid() && write_prop(id, p, c, q); }
+  inline bool write_color(long long id, char const *p, object_ref v, bool q)
+  {
+    try { return write_prop(id, p, conv::to_qcolor(v), q); }
+    catch(convert_error const &) { return false; }
+  }
   inline bool reset(long long id, char const *p, bool quiet)
   {
     auto *o{ object(id) }; auto const prop{ o->metaObject()->property(o->metaObject()->indexOfProperty(p)) };
