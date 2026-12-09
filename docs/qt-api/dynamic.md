@@ -86,15 +86,37 @@ indexes and connections. Recreate objects (or the UI) from the new keyword.
 There is no instance migration; that is application policy. Old class
 metadata remains allocated while the process runs.
 
+## Value types
+
+| Type | Qt type | jank value |
+|------|---------|------------|
+| `:int` `:double` `:bool` `:string` | int, double, bool, QString | number, boolean, string |
+| `:variant` | QVariant | nil, boolean, number, string, keyword (as string), vector, map |
+| `:list` | QVariantList | vector/list/set in, vector out |
+| `:map` | QVariantMap | map in; out with **string keys** (`{:a 1}` reads back as `{"a" 1}`) |
+| `:object` | QObject* | object handle or nil |
+
+Conversion is recursive. Keywords become strings because Qt has no keyword
+type; atoms, functions and other jank values are rejected rather than
+stringified. `:object` properties default to nil, never own their target, and
+reset to nil (with NOTIFY) when the target is destroyed. Passing a handle to a
+destroyed object throws.
+
+The same conversions apply to native Qt signals and properties: QVariant,
+QVariantList, QStringList, QVariantMap and QObject*-typed values now arrive as
+jank values/handles (previously strings or nil) and such properties are
+writable through `qt/set!`.
+
 ## Supported surface and limits
 
-- Types: `:int`, `:double`, `:bool`, `:string` (int, double, bool, QString).
+- Types: see above.
 - Maximum ten parameters, no overloads; names must not shadow QObject members
   (`destroyed`, `objectName`, …). Q-prefixed class names are reserved.
 - Exact native signatures for `invoke!` and `emit!`; synchronous through the
   GUI-thread gateway.
 - Base class is always QObject (no widgets, no inheritance between runtime
-  classes), no QML registration, no enums, no custom type converters.
+  classes), no QML registration, no enums. Arbitrary jank values (atoms,
+  functions) cannot cross into Qt.
 - Runtime classes are not registered with `QMetaType`, so they cannot be used
   as argument types or in queued connections across threads by pointer.
 

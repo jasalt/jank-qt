@@ -52,6 +52,7 @@
 #include <exception>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -240,7 +241,12 @@ namespace jqt
       case QMetaType::QColor: kind = "color"; break;
       case QMetaType::QDate: case QMetaType::QTime: case QMetaType::QDateTime:
       case QMetaType::QUrl: kind = "text"; break;
-      default: break;
+      case QMetaType::QVariant: kind = "variant"; break;
+      case QMetaType::QVariantList: case QMetaType::QStringList: kind = "list"; break;
+      case QMetaType::QVariantMap: kind = "map"; break;
+      default:
+        if(p.metaType().flags() & QMetaType::PointerToQObject) kind = "object";
+        break;
     }
     return make_box<persistent_vector>(native_persistent_vector{
       make_box(p.name()), make_box(kind), make_box(p.isWritable())
@@ -260,9 +266,137 @@ namespace jqt
       case QMetaType::QPoint: return make_box<persistent_vector>(native_persistent_vector{ make_box(v.toPoint().x()), make_box(v.toPoint().y()) });
       case QMetaType::QRect: { auto r{ v.toRect() }; return make_box<persistent_vector>(native_persistent_vector{ make_box(r.x()), make_box(r.y()), make_box(r.width()), make_box(r.height()) }); }
       case QMetaType::QColor: return str(v.value<QColor>().name(QColor::HexRgb));
-      default: return v.canConvert<QString>() ? str(v.toString()) : jank_nil;
+      case QMetaType::QVariantList: case QMetaType::QStringList:
+      {
+        native_persistent_vector out;
+        for(auto const &x : v.toList()) out = out.push_back(to_jank(x));
+        return make_box<persistent_vector>(out);
+      }
+      case QMetaType::QVariantMap:
+      {
+        object_ref m{ jank::runtime::obj::persistent_hash_map::empty() };
+        auto const map{ v.toMap() };
+        for(auto it{ map.begin() }; it != map.end(); ++it)
+          m = jank::runtime::assoc(m, str(it.key()), to_jank(it.value()));
+        return m;
+      }
+      case QMetaType::QObjectStar:
+      {
+        auto *o{ v.value<QObject *>() };
+        return o ? make_box(id_of(o)) : jank_nil;
+      }
+      case QMetaType::QVariant: return to_jank(v.value<QVariant>()); // nested variant
+      case QMetaType::Nullptr: case QMetaType::UnknownType: return jank_nil;
+      default:
+        if(v.metaType().flags() & QMetaType::PointerToQObject)
+        {
+          auto *o{ *static_cast<QObject *const *>(v.constData()) };
+          return o ? make_box(id_of(o)) : jank_nil;
+        }
+        if(v.isNull() && !v.canConvert<QString>()) return jank_nil;
+        return v.canConvert<QString>() ? str(v.toString()) : jank_nil;
     }
   }
+
+  // Generic jank -> QVariant: nil, booleans, integers, reals, strings,
+  // keywords (as names), vectors/lists/sets -> QVariantList,
+  // maps -> QVariantMap (keys stringified; keywords without ':').
+  inline QVariant to_variant(object_ref value, int depth = 0)
+  {
+    using namespace jank::runtime;
+    if(depth > 64) throw std::runtime_error{ "jank-qt: value nested too deeply" };
+    if(value.is_nil()) return {};
+    auto const key_name = [](object_ref k) {
+      if(k.get_type() == object_type::keyword)
+      {
+        auto const s{ to_string(k) };
+        return qstr(s.c_str() + 1);
+      }
+      return qstr(to_string(k).c_str());
+    };
+    switch(value.get_type())
+    {
+      case object_type::boolean: return QVariant{ truthy(value) };
+      case object_type::integer: case object_type::small_integer:
+        return QVariant::fromValue<long long>(to_int(value));
+      case object_type::real: case object_type::small_real: return QVariant{ value.to_real() };
+      case object_type::persistent_string: return QVariant{ qstr(to_string(value).c_str()) };
+      case object_type::keyword: return QVariant{ key_name(value) };
+      default: break;
+    }
+    if(is_map(value))
+    {
+      QVariantMap m;
+      for(auto it{ seq(value) }; it.is_some(); it = next(it))
+      {
+        auto const e{ first(it) };
+        m.insert(key_name(nth(e, make_box(0))), to_variant(nth(e, make_box(1)), depth + 1));
+      }
+      return m;
+    }
+    if(is_sequential(value) || is_set(value))
+    {
+      QVariantList l;
+      for(auto it{ seq(value) }; it.is_some(); it = next(it)) l.push_back(to_variant(first(it), depth + 1));
+      return l;
+    }
+    throw std::runtime_error{ "jank-qt: cannot convert " + std::string{ to_code_string(value).c_str() } + " to a Qt value" };
+  }
+
+  // A QVariant whose metaType() is exactly `type`. For type QVariant the
+  // result wraps the converted value, so constData() points at a QVariant.
+  inline QVariant typed_variant(object_ref value, QMetaType type)
+  {
+    using namespace jank::runtime;
+    auto const bad = [&] {
+      return std::runtime_error{ std::string{ "jank-qt: invalid value for " } + type.name() + ": "
+                                 + to_code_string(value).c_str() };
+    };
+    switch(type.id())
+    {
+      case QMetaType::Bool:
+        if(value.get_type() == object_type::boolean) return QVariant{ truthy(value) };
+        throw bad();
+      case QMetaType::Int:
+        if(value.get_type() == object_type::integer || value.get_type() == object_type::small_integer)
+        {
+          auto const n{ to_int(value) };
+          if(n >= std::numeric_limits<int>::min() && n <= std::numeric_limits<int>::max())
+            return QVariant{ static_cast<int>(n) };
+        }
+        throw bad();
+      case QMetaType::Double:
+        if(is_number(value)) return QVariant{ value.to_real() };
+        throw bad();
+      case QMetaType::QString:
+        if(value.get_type() == object_type::persistent_string) return QVariant{ qstr(to_string(value).c_str()) };
+        throw bad();
+      case QMetaType::QVariant:
+      {
+        auto const inner{ to_variant(value) };
+        return QVariant{ type, &inner };
+      }
+      case QMetaType::QVariantList:
+        if(!value.is_nil() && !is_map(value) && (is_sequential(value) || is_set(value)))
+          return QVariant{ to_variant(value).toList() };
+        throw bad();
+      case QMetaType::QVariantMap:
+        if(is_map(value)) return QVariant{ to_variant(value).toMap() };
+        throw bad();
+      default: break;
+    }
+    if(type.flags() & QMetaType::PointerToQObject)
+    {
+      QObject *o{};
+      if(value.get_type() == object_type::integer || value.get_type() == object_type::small_integer)
+        o = object(to_int(value));
+      else if(!value.is_nil()) throw bad();
+      if(o && type.metaObject() && !o->metaObject()->inherits(type.metaObject())) throw bad();
+      return QVariant{ type, &o };
+    }
+    throw std::runtime_error{ std::string{ "jank-qt: unsupported Qt type " } + type.name() };
+  }
+
   inline object_ref read(long long id, char const *name)
   {
     auto *o{ object(id) };
@@ -283,6 +417,26 @@ namespace jqt
     std::optional<QSignalBlocker> blocker;
     if(quiet) blocker.emplace(o);
     return o->metaObject()->property(i).write(o, v);
+  }
+  // Generic write for variant/list/map/object properties. A QVariant
+  // property receives the value itself, not a variant-wrapped variant.
+  inline bool write_value(long long id, char const *name, object_ref value, bool quiet)
+  {
+    auto *o{ object(id) };
+    auto const i{ o->metaObject()->indexOfProperty(name) };
+    if(i < 0) return false;
+    auto const type{ o->metaObject()->property(i).metaType() };
+    if(type.id() == QMetaType::QStringList)
+    {
+      QStringList l;
+      for(auto const &x : typed_variant(value, QMetaType::fromType<QVariantList>()).toList())
+      {
+        if(x.typeId() != QMetaType::QString) throw std::runtime_error{ "jank-qt: expected strings" };
+        l.push_back(x.toString());
+      }
+      return write_prop(id, name, l, quiet);
+    }
+    return write_prop(id, name, type.id() == QMetaType::QVariant ? to_variant(value) : typed_variant(value, type), quiet);
   }
   inline bool write_bool(long long id, char const *p, bool v, bool q) { return write_prop(id, p, v, q); }
   inline bool write_real(long long id, char const *p, double v, bool q) { return write_prop(id, p, v, q); }

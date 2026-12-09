@@ -6,8 +6,10 @@
             [clojure.string :as str])
   (:include "jank_qt/dynamic.hpp"))
 
-(def types {:int "int" :double "double" :bool "bool" :string "QString"})
-(def ^:private defaults {:int 0 :double 0.0 :bool false :string ""})
+(def types {:int "int" :double "double" :bool "bool" :string "QString"
+            :variant "QVariant" :list "QVariantList" :map "QVariantMap" :object "QObject*"})
+(def ^:private defaults {:int 0 :double 0.0 :bool false :string ""
+                         :variant nil :list [] :map {} :object nil})
 
 ;; logical name -> {:spec normalized-spec :class "NativeName" :version n}
 (defonce ^:private classes (atom {}))
@@ -30,7 +32,7 @@
 (defn- params! [m]
   (let [ps (get m :params [])]
     (when-not (and (vector? ps) (<= (count ps) 10) (every? types ps))
-      (fail! "params must be a vector of up to 10 of :int :double :bool :string" {:method m}))
+      (fail! (str "params must be a vector of up to 10 of " (sort (keys types))) {:method m}))
     ps))
 
 (defn- signature [n ps] (str n "(" (str/join "," (map types ps)) ")"))
@@ -64,7 +66,12 @@
                              (when-not (types t) (fail! "unsupported property type" {:property p}))
                              (when-not (case t
                                          :int (and (integer? v) (<= -2147483648 v 2147483647))
-                                         :double (number? v) :bool (boolean? v) :string (string? v))
+                                         :double (number? v) :bool (boolean? v) :string (string? v)
+                                         :variant true
+                                         :list (and (coll? v) (not (map? v)))
+                                         :map (map? v)
+                                         ;; object defaults would outlive or dangle; always null.
+                                         :object (nil? v))
                                (fail! "invalid property default" {:property p}))
                              {:name (identifier! (:name p)) :type t :default v
                               :notify (identifier! (get p :notify (str (:name p) "Changed")))}))
@@ -102,7 +109,8 @@
             :int (cpp/jqt_dynamic.prop_int native n s (cpp/cast cpp/long v))
             :double (cpp/jqt_dynamic.prop_double native n s (cpp/cast cpp/double (double v)))
             :bool (cpp/jqt_dynamic.prop_bool native n s v)
-            :string (cpp/jqt_dynamic.prop_string native n s v))))
+            :string (cpp/jqt_dynamic.prop_string native n s v)
+            (cpp/jqt_dynamic.prop_value native n (get types (:type p)) s v))))
       (cpp/jqt_dynamic.finish native)
       (reset! complete? true)
       (finally (when-not @complete? (cpp/jqt_dynamic.abort native))))))

@@ -16,7 +16,7 @@
                 {:signals [{:name "x" :params [:unknown]}]}
                 {:signals [{:name "bad name"}]}
                 {:slots [{:name "s" :handler 'unqualified}]}
-                {:slots [{:name "s" :handler 'a/b :result :map}]}
+                {:slots [{:name "s" :handler 'a/b :result :hashmap}]}
                 {:properties [{:name "p" :type :int :default "x"}]}
                 {:properties [{:name "p" :type :int :default 2147483648}]}
                 {:properties [{:name "p" :type :int :notify "n"}]
@@ -95,6 +95,58 @@
     (d/emit! o "payload(QString,bool,double,int)" "ignored" false 0 0)
     (assert (= ["λ" true 2.5 4] @values))))
 
+(defn pick [_ m k] (get m k))
+(defn owner-of [_ o] o)
+
+(defn value-type-tests [w]
+  (let [cls (d/define! "RuntimeValues"
+              {:properties [{:name "anything" :type :variant}
+                            {:name "items" :type :list :default [1 "two"]}
+                            {:name "options" :type :map :default {:a 1}}
+                            {:name "target" :type :object}]
+               :signals [{:name "sent" :params [:variant :list :map :object]}]
+               :methods [{:name "pick" :params [:map :string] :result :variant
+                          :handler #'pick}
+                         {:name "ownerOf" :params [:object] :result :object
+                          :handler #'owner-of}]})
+        o (qt/make cls {} w)
+        other (qt/make :QLabel {:text "target"} w)
+        seen (atom nil) targets (atom [])]
+    (assert (= {:anything :variant :items :list :options :map :target :object}
+               (select-keys (:props (qt/describe o)) [:anything :items :options :target])))
+    (assert (= [nil [1 "two"] {"a" 1} nil]
+               (mapv #(qt/get o %) [:anything :items :options :target])))
+    ;; Keyword map keys become strings: QVariantMap keys are QString.
+    (qt/set! o {:anything 42 :items [true 2.5 [3]] :options {:x {:y "z"}}})
+    (assert (= 42 (qt/get o :anything)))
+    (qt/set! o :anything "text")
+    (assert (= "text" (qt/get o :anything)))
+    (qt/set! o :anything {:nested [1 2]})
+    (assert (= {"nested" [1 2]} (qt/get o :anything)))
+    (assert (= [true 2.5 [3]] (qt/get o :items)))
+    (assert (= {"x" {"y" "z"}} (qt/get o :options)))
+    (assert (rejects? #(qt/set! o :items {:not "a list"})))
+    (assert (rejects? #(qt/set! o :options [1])))
+    (assert (rejects? #(qt/set! o :anything (atom 1))))
+    ;; QObject* properties use handles and clear when the target dies.
+    (qt/on! o :target-changed #(swap! targets conj %))
+    (qt/set! o :target other)
+    (assert (= other (qt/get o :target)))
+    (assert (rejects? #(qt/set! o :target "label")))
+    (assert (rejects? #(qt/set! o :target 999999)))
+    (qt/on! o :sent (fn [& args] (reset! seen (vec args))))
+    (d/emit! o "sent(QVariant,QVariantList,QVariantMap,QObject*)" 1.5 [:k] {"m" nil} other)
+    (assert (= [1.5 ["k"] {"m" nil} other] @seen))
+    (d/emit! o "sent(QVariant,QVariantList,QVariantMap,QObject*)" nil '(1 2) {} nil)
+    (assert (= [nil [1 2] {} nil] @seen))
+    (assert (= 7 (d/invoke! o "pick(QVariantMap,QString)" {"a" 7} "a")))
+    (assert (nil? (d/invoke! o "pick(QVariantMap,QString)" {} "missing")))
+    (assert (= other (d/invoke! o "ownerOf(QObject*)" other)))
+    (qt/set! o :target nil)
+    (assert (nil? (qt/get o :target)))
+    (qt/set! o :target other)
+    {:object o :other other :targets targets}))
+
 (defn version-tests [w]
   (let [v1 (d/define! "Versioned" {:properties [{:name "a" :type :int :default 1}]})
         old (qt/make v1 {} w)]
@@ -111,15 +163,18 @@
       (assert (= 1 (qt/get old :a)))
       (assert (rejects? #(qt/get old :b))))))
 
+(defonce failures (atom 0))
 (defn- checked
-  "Run f; a failure stops Qt so the outer assertion reports it, not a hang."
+  "Run f; a failure is counted and stops Qt so -main reports it, not a hang."
   [f]
   (try (f)
        ;; jank's catch :default does not bind the exception; catch both kinds.
        (catch cpp/jank.runtime.object_ref e
+         (swap! failures inc)
          (println "dynamic test failed:" (or (ex-message e) (pr-str e)))
          (qt/stop!))
        (catch cpp/std.exception e
+         (swap! failures inc)
          (println "dynamic test failed:" (cpp/.what e))
          (qt/stop!))))
 
@@ -145,6 +200,12 @@
     (property-tests w)
     (method-tests w)
     (version-tests w)
+    (let [{:keys [object other targets]} (value-type-tests w)]
+      (qt/destroy! other)
+      (qt/later! 0 (fn []
+                     (checked (fn []
+                                (assert (nil? (qt/get object :target)))
+                                (assert (= [other nil other nil] @targets)))))))
     (qt/destroy! w)
     (qt/later! 0 (fn []
                    (checked (fn []
@@ -157,5 +218,6 @@
   (let [passed (atom false)]
     ;; :print so on-error tests observe handler errors.
     (qt/run! (fn [] (checked #(all-tests passed))) {:on-error :print})
+    (assert (zero? @failures))
     (assert @passed)
     (println "dynamic moc-free properties, signals, methods and versions passed")))

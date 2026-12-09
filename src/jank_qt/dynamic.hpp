@@ -40,6 +40,23 @@ namespace jqt_dynamic
   {
     std::shared_ptr<definition const> def;
     std::vector<QVariant> values;
+    // QObject* properties don't own their target; when it is destroyed the
+    // property becomes null and NOTIFY fires, so reads never see a dangling pointer.
+    std::vector<QMetaObject::Connection> watches;
+
+    void watch(int index)
+    {
+      QObject::disconnect(watches[index]);
+      watches[index] = {};
+      auto const &p = def->props[index];
+      if(!(p.type.flags() & QMetaType::PointerToQObject)) return;
+      auto *target = *static_cast<QObject *const *>(values[index].constData());
+      if(!target || target == this) return; // self-reference cleared in destructor
+      watches[index] = QObject::connect(target, &QObject::destroyed, this, [this, index] {
+        QObject *none{};
+        write(index, &none);
+      });
+    }
 
     void call(int index, void **args)
     {
@@ -74,6 +91,7 @@ namespace jqt_dynamic
       QVariant next(p.type, value);
       if(values[index] == next) return;
       values[index] = next;
+      watch(index);
       void *args[]{ nullptr, values[index].data() };
       QMetaObject::activate(this, def->meta, p.notify, args);
     }
@@ -82,6 +100,11 @@ namespace jqt_dynamic
     explicit instance(std::shared_ptr<definition const> d) : def(std::move(d))
     {
       for(auto const &p : def->props) values.push_back(p.initial);
+      watches.resize(values.size());
+    }
+    ~instance() override
+    {
+      for(auto &c : watches) QObject::disconnect(c);
     }
     QMetaObject const *metaObject() const override { return def->meta; }
     void *qt_metacast(char const *name) override
@@ -181,7 +204,8 @@ namespace jqt_dynamic
   {
     reserved(name, true);
     auto const type = QMetaType::fromName(type_name);
-    if(!type.isValid() || !initial.convert(type)) throw std::runtime_error("dynamic: invalid property default");
+    if(!type.isValid() || (initial.metaType() != type && !initial.convert(type)))
+      throw std::runtime_error("dynamic: invalid property default");
     auto p = building.at(cls)->addProperty(name, type_name, type, notify);
     p.setResettable(true);
     p.setStdCppSet(false);
@@ -191,6 +215,13 @@ namespace jqt_dynamic
   inline void prop_double(char const *c, char const *n, int s, double v) { add_property(c, n, "double", s, QVariant(v)); }
   inline void prop_bool(char const *c, char const *n, int s, bool v) { add_property(c, n, "bool", s, QVariant(v)); }
   inline void prop_string(char const *c, char const *n, int s, char const *v) { add_property(c, n, "QString", s, QVariant(jqt::qstr(v))); }
+  inline void prop_value(char const *c, char const *n, char const *type_name, int s, jqt::object_ref v)
+  {
+    auto const type = QMetaType::fromName(type_name);
+    if(!type.isValid()) throw std::runtime_error("dynamic: unknown property type");
+    // typed_variant yields exactly `type`; for QVariant it wraps the value.
+    add_property(c, n, type_name, s, jqt::typed_variant(v, type));
+  }
 
   inline void finish(char const *name)
   {

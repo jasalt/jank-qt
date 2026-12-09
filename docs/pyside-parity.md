@@ -8,7 +8,7 @@ PySide application patterns. Ordered by how often a gap blocks real apps.
 |---|-----|-------------|--------|
 | 1 | Multiple handlers per signal | cheap | done (keyed handlers) |
 | 2 | Event hooks via event filters | cheap | done (`on-event!`) |
-| 3 | QVariant / list / map / QObject* types | moderate | planned |
+| 3 | QVariant / list / map / QObject* types | moderate | done |
 | 4 | Per-object jank state | cheap | planned |
 | 5 | Model base classes (QAbstractListModel) | per-class native wrapper | open |
 | 6 | Widget base classes, paintEvent | per-class native wrapper | open |
@@ -47,7 +47,11 @@ QByteArray, lists/dicts, enums/flags, QObject*, and arbitrary Python objects.
 
 - Feasible: QVariant (any convertible value), QVariantList/QVariantMap as jank
   vectors/maps, QObject* as handles, plus existing kernel conversions.
-- Arbitrary jank values through signals need a wrapper metatype and GC roots.
+- **Done:** `:variant`, `:list`, `:map`, `:object` in the runtime backend,
+  recursively converted; QObject* as handles, auto-nulled when the target dies.
+  Native Qt signals/properties of these types convert too.
+- Still open: arbitrary jank values through signals (needs a wrapper metatype
+  and GC roots); map keys come back as strings.
 
 ## 3. Per-object jank state
 

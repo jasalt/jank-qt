@@ -255,6 +255,7 @@
                   (cpp/jqt.write_rect id p (cpp/cast cpp/int (:x v)) (cpp/cast cpp/int (:y v))
                                       (cpp/cast cpp/int (:width v)) (cpp/cast cpp/int (:height v)) q) false)
           :color (if (string? v) (cpp/jqt.write_color id p v q) false)
+          (:variant :list :map :object) (cpp/jqt.write_value id p v q)
           false)
         (bad-value! class k v)))
     nil))

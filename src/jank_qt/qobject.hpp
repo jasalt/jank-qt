@@ -22,29 +22,7 @@ namespace jqt_qobject
 
   inline QVariant argument(jqt::object_ref value, QMetaType type)
   {
-    using namespace jank::runtime;
-    switch(type.id())
-    {
-      case QMetaType::Bool:
-        if(is_boolean(value)) return QVariant{truthy(value)};
-        break;
-      case QMetaType::Int:
-        if(is_integer(value))
-        {
-          auto n = to_int(value);
-          if(n >= std::numeric_limits<int>::min() && n <= std::numeric_limits<int>::max())
-            return QVariant{static_cast<int>(n)};
-        }
-        break;
-      case QMetaType::Double:
-        if(is_number(value)) return QVariant{value.to_real()};
-        break;
-      case QMetaType::QString:
-        if(value.get_type() == object_type::persistent_string)
-          return QVariant{jqt::qstr(to_string(value).c_str())};
-        break;
-    }
-    throw std::runtime_error("defqobject: invalid argument for " + std::string(type.name()));
+    return jqt::typed_variant(value, type);
   }
 
   // Public Qt API; direct call on the object's GUI thread. Supported
@@ -63,8 +41,10 @@ namespace jqt_qobject
     auto const has_result = result_type.id() != QMetaType::Void;
     if(has_result && !allow_result)
       throw std::runtime_error("defqobject: invoke! supports only void methods");
-    if(has_result && result_type.id() != QMetaType::Int && result_type.id() != QMetaType::Double
-       && result_type.id() != QMetaType::Bool && result_type.id() != QMetaType::QString)
+    auto const rt = result_type.id();
+    if(has_result && rt != QMetaType::Int && rt != QMetaType::Double && rt != QMetaType::Bool
+       && rt != QMetaType::QString && rt != QMetaType::QVariant && rt != QMetaType::QVariantList
+       && rt != QMetaType::QVariantMap && !(result_type.flags() & QMetaType::PointerToQObject))
       throw std::runtime_error("defqobject: unsupported result type");
     auto const values = jank::runtime::try_object<jqt::persistent_vector>(args);
     auto const count = m.parameterCount();
