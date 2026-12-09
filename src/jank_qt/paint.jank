@@ -71,12 +71,13 @@
   ([f props parent]
    (when-not (ifn? f) (throw (ex-info "paint: handler must be callable" {})))
    (qt/gui (fn []
-             (let [id (qt/make :JankPaintWidget props parent)]
+             (let [id (qt/make :JankPaintWidget props parent)
+                   complete? (atom false)]
                (try
                  (qt/assoc-state! id :paint-handler f)
+                 (reset! complete? true)
                  id
-                 (catch cpp/jank.runtime.object_ref e (qt/destroy! id) (throw e))
-                 (catch cpp/std.exception e (qt/destroy! id) (throw e))))))))
+                 (finally (when-not @complete? (qt/destroy! id)))))))))
 
 (defn update!
   "Schedule a repaint (Qt coalesces requests). Safe from worker threads."

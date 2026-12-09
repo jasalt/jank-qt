@@ -66,7 +66,8 @@
    (check-roles! roles)
    (qt/gui
      (fn []
-       (let [id (qt/make :JankListModel {} (or parent 0))]
+       (let [id (qt/make :JankListModel {} (or parent 0))
+             complete? (atom false)]
          (try
            (qt/swap-state! id assoc :model-handlers
                            (cond-> handlers
@@ -75,9 +76,9 @@
                                               (if set-data #{:enabled :selectable :editable}
                                                   #{:enabled :selectable})))
                              true (update :roles #(or % {}))))
+           (clojure.core/reset! complete? true)
            id
-           (catch cpp/jank.runtime.object_ref e (qt/destroy! id) (throw e))
-           (catch cpp/std.exception e (qt/destroy! id) (throw e))))))))
+           (finally (when-not @complete? (qt/destroy! id)))))))))
 
 (defn- handlers [id] (:model-handlers (qt/state id)))
 (defn- handler [id k]
