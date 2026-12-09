@@ -87,6 +87,10 @@ binds a checked, typed pointer for one body on the GUI thread, and
 `defsignal`/`connect!` connect signals checked by the C++ compiler. Public
 headers only. See [the native guide](docs/qt-api/native.md).
 
+Images and byte arrays are handles owned by jank (`jank-qt.resource`), freed
+by the garbage collector or `release!`. Typed calls take and return them
+directly. See [the resource guide](docs/qt-api/resource.md).
+
 ## D-Bus signal workbench
 
 Run `./dev dbus-monitor` for a QtDBus session-bus signal viewer with nREPL,

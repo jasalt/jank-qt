@@ -34,8 +34,8 @@ Paint display lists keep flat `[x y]` point vectors on purpose: they are dense
 hot-path data, not Qt values. That is the only exception.
 
 `QByteArray` is never converted implicitly. Arbitrary bytes don't survive a
-text conversion, so callers choose `jqt::utf8` (throws on invalid UTF-8) or
-`jqt::bytes` (vector of integers).
+text conversion, so callers choose `resource/utf8` (throws on invalid UTF-8)
+or `resource/bytes` (vector of integers).
 
 ### Lifetime
 
@@ -44,7 +44,7 @@ text conversion, so callers choose `jqt::utf8` (throws on invalid UTF-8) or
 | Plain values | strings, numbers, keywords, maps, vectors | immutable copies |
 | QObject references | checked integer ids | weak; invalid after destruction |
 | Borrowed pointers | typed pointer inside `native/with`, paint or an override | the dynamic extent of the call only |
-| Native resources | decided by experiment E1 | – |
+| Native resources (`QImage`, `QByteArray`) | opaque handle owning a heap copy (`jank-qt.resource`) | until GC finalization or `release!`; use after release throws |
 | Arbitrary jank values in `QVariant` | decided by experiment E2 | – |
 
 ### Errors
