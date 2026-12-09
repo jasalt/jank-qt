@@ -15,7 +15,7 @@ PySide application patterns. Ordered by how often a gap blocks real apps.
 | 7 | Threads / queued delivery | needs design | open |
 | 8 | QML registration | hard, separate track | open |
 | 9 | Runtime class inheritance | moderate | done (`:extends`, `:overrides`, `super`) |
-| 10 | Non-slot Qt API coverage | via `cpp/` interop | open |
+| 10 | Non-slot Qt API coverage | via `cpp/` interop | done (`native/with`); [guide](qt-api/native.md) |
 | 11 | Private-header packaging | inherent | accepted |
 
 ## 1. Virtual overrides of native base classes (largest gap)
@@ -95,8 +95,12 @@ virtuals still need item 1's wrappers. See the
 ## 8. Non-slot Qt API
 
 PySide exposes the entire API. Reflection reaches only properties, signals and
-invokables (QPainter, `QLayout::addWidget`, … are not reachable). jank's
-`cpp/` interop can call C++ directly; curated helpers make that practical.
+invokables (QPainter, `QLayout::addWidget`, … are not reachable). **Done:**
+`jank-qt.native/with` binds an object id to a checked, typed C++ pointer for
+one body, on the GUI thread. The body then calls any public method through
+jank's `cpp/` interop. `defnative` adds classes beyond the built-in set. Still
+missing: per-class jank wrappers, which PySide's generated bindings provide.
+Painting has its own scoped API ([paint](qt-api/paint.md)).
 
 ## 9. Packaging
 

@@ -137,6 +137,30 @@ top-level forms it works. Emit declarations from one macro and reference them
 from later forms, or dispatch at runtime: `defqobject` registers a factory from
 inside the `cpp/raw` (a static initializer) and `qt/make` looks it up by name.
 
+## Calling C++ templates and downcasting
+
+jank can't spell template arguments, and `cpp/cast` refuses downcasts:
+
+```clojure
+(cpp/qobject_cast<QComboBox*> o)   ;; Unable to find `qobject_cast<QComboBox*>`
+(cpp/cast (:* QComboBox) o)        ;; Invalid cast from `QObject*` to `QComboBox*`
+```
+
+Wrap the instantiation in a plain C++ function (`jqt::as::QComboBox(id)` in
+`src/jank_qt/native.hpp`) and call that. Pointer types use the `(:* T)` form,
+e.g. `(cpp/unbox (:* QComboBox) boxed)`.
+
+## Casting a non-number to a C++ integer is not catchable as a value
+
+```clojure
+(cpp/cast cpp/long "x")                  ;; compile error (literal)
+(let [s (str "x")] (cpp/cast cpp/long s)) ;; throws jank.error_ref at runtime
+```
+
+The runtime error is neither `object_ref` nor `std::exception`, so the usual
+two-clause catch misses it. `jank-qt.native` checks `integer?` first, then
+throws `ex-info`. Do the same before any `cpp/cast` of untrusted values.
+
 ## Integers have two runtime types
 
 ```clojure

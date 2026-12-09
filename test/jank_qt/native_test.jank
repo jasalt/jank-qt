@@ -1,0 +1,78 @@
+(ns jank-qt.native-test
+  "jank-qt.native: typed C++ access to objects through cpp/ interop."
+  (:require [jank-qt.core :as qt]
+            [jank-qt.native :as n])
+  (:include "QFormLayout"))
+
+(n/defnative QHeaderView)
+(n/defnative QFormLayout)
+
+(defn- thrown? [f]
+  (try (f) false
+       (catch cpp/jank.runtime.object_ref _ true)
+       (catch cpp/std.exception _ true)
+       (catch cpp/jank.error_ref _ true)))
+
+(defonce failures (atom 0))
+(defn- checked [f]
+  (try (f)
+       (catch cpp/jank.runtime.object_ref e
+         (swap! failures inc) (println "native test failed:" (or (ex-message e) (pr-str e))) (qt/stop!))
+       (catch cpp/std.exception e
+         (swap! failures inc) (println "native test failed:" (cpp/.what e)) (qt/stop!))))
+
+(defn- run-tests [passed]
+  (let [w (qt/make :QWidget {:layout :vbox})
+        combo (qt/make :QComboBox {} w)
+        label (qt/make :QLabel {:text "hi"} w)]
+    ;; Non-slot methods with QString arguments and results.
+    (n/with [c QComboBox combo]
+      (doseq [s ["alpha" "beta" "λ"]] (cpp/.addItem c (cpp/jqt.qstr s)))
+      (cpp/.setMaxVisibleItems c 2))
+    (assert (= 3 (n/with [c QComboBox combo] (cpp/.count c))))
+    (assert (= "λ" (n/with [c QComboBox combo] (cpp/jqt.str (cpp/.itemText c 2)))))
+    (assert (= 2 (n/with [c QComboBox combo] (cpp/.maxVisibleItems c))))
+    ;; Reflection sees changes made natively, and vice versa.
+    (assert (= 3 (qt/get combo :count)))
+    (qt/set! combo :current-index 1)
+    (assert (= "beta" (n/with [c QComboBox combo] (cpp/jqt.str (cpp/.currentText c)))))
+    ;; Enums: pass scoped values, read back as ints.
+    (n/with [c QComboBox combo]
+      (cpp/.setSizeAdjustPolicy c cpp/QComboBox.AdjustToContents))
+    (assert (= (n/with [_ QObject combo] (cpp/cast cpp/int cpp/QComboBox.AdjustToContents))
+               (n/with [c QComboBox combo] (cpp/cast cpp/int (cpp/.sizeAdjustPolicy c)))))
+    ;; Several bindings; base classes; pointer back to a handle.
+    (assert (= [w w]
+               (n/with [l QLabel label c QWidget combo]
+                 [(cpp/jqt.id_of (cpp/.parentWidget l)) (cpp/jqt.id_of (cpp/.parentWidget c))])))
+    ;; Wrong class, dead ids and non-ids are rejected before any call.
+    (assert (thrown? #(n/with [c QComboBox label] (cpp/.count c))))
+    (assert (thrown? #(n/with [h QHeaderView combo] (cpp/.count h))))
+    (assert (thrown? #(n/with [c QComboBox 999999] (cpp/.count c))))
+    (let [not-an-id (str "combo")]
+      (assert (thrown? #(n/with [c QComboBox not-an-id] (cpp/.count c)))))
+    ;; From a worker thread the body runs on the GUI thread; the GUI thread
+    ;; must not block on the worker, so the result comes back via later!.
+    (future
+      (let [n (n/with [c QComboBox combo] (cpp/.count c))]
+        (qt/later! 0
+          (fn []
+            (checked
+              (fn []
+                (assert (= 3 n))
+                (qt/destroy! w)
+                (qt/later! 0
+                  (fn []
+                    (checked
+                      (fn []
+                        (assert (thrown? #(n/with [c QComboBox combo] (cpp/.count c))))
+                        (reset! passed true)
+                        (qt/stop!)))))))))))))
+
+(defn -main [& _]
+  (assert (thrown? #(macroexpand '(jank-qt.native/with [c QComboBox] nil))))
+  (let [passed (atom false)]
+    (qt/run! (fn [] (checked #(run-tests passed))) {:on-error :print})
+    (assert (zero? @failures))
+    (assert @passed)
+    (println "native typed Qt access passed")))

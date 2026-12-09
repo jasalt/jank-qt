@@ -1,0 +1,46 @@
+(ns jank-qt.native
+  "Direct C++ Qt API access from jank for what reflection cannot reach
+   (non-slot methods, enums, value types). Handles become typed pointers only
+   inside `with`, on the GUI thread; pointers never outlive the body."
+  (:require [jank-qt.core :as qt])
+  (:include "jank_qt/native.hpp"))
+
+(defmacro defnative
+  "Make class cls (symbol, e.g. QHeaderView) usable with `with`. Built-in
+   jank-qt classes and QObject are predefined. header defaults to the class
+   name. Use as a top-level form, before any `with` that names the class."
+  ([cls] `(defnative ~cls ~(name cls)))
+  ([cls header]
+   `(cpp/raw ~(str "#include \"jank_qt/native.hpp\"\n#include <" header ">\nJQT_AS(" (name cls) ")"))))
+
+(defn id!
+  "Return id unchanged, or throw ex-info if it is not an integer handle.
+   Guards cpp/cast, whose failure on non-numbers is a hard-to-catch
+   jank.error_ref."
+  [id]
+  (when-not (integer? id)
+    (throw (ex-info "jank-qt: expected an object id" {:id id})))
+  id)
+
+(defmacro with
+  "Bind sym to the object id's C++ pointer, checked with qobject_cast, and
+   run body on the GUI thread. Returns body's value, which must be a jank
+   value: convert QStrings with cpp/jqt.str, enums with cpp/cast cpp/int.
+
+   (with [c QComboBox id]
+     (cpp/.addItem c (cpp/jqt.qstr \"one\"))
+     (cpp/.count c))
+
+   Several bindings may be given: (with [a QLabel x b QWidget y] ...).
+   Do not cpp/box the pointer or keep it past the body: the object may be
+   destroyed at any later point. Use the id (cpp/jqt.id_of p) to refer to it."
+  [bindings & body]
+  (when-not (and (vector? bindings) (zero? (mod (count bindings) 3)))
+    (throw (ex-info "jank-qt.native/with expects [sym Class id ...]" {:bindings bindings})))
+  `(qt/gui
+     (fn []
+       (let [~@(mapcat (fn [[sym cls id]]
+                         [sym (list (symbol "cpp" (str "jqt.as." (name cls)))
+                                    `(cpp/cast cpp/long (id! ~id)))])
+                       (partition 3 bindings))]
+         ~@body))))

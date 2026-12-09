@@ -70,6 +70,14 @@ backed by jank handlers for a native `QAbstractListModel`. Add/remove rows,
 edit by double-clicking, and redefine handler vars in the REPL. This uses
 only public Qt APIs—no moc or private headers. See [the model guide](docs/qt-api/model.md).
 
+## Native Qt API
+
+Methods that reflection can't reach, such as `QComboBox::addItem`, enums and
+other non-slot API, are available through jank's `cpp/` interop.
+`(jank-qt.native/with [c QComboBox id] (cpp/.addItem c (cpp/jqt.qstr "x")))`
+binds a checked, typed pointer for one body on the GUI thread. Public headers
+only. See [the native guide](docs/qt-api/native.md).
+
 ## D-Bus signal workbench
 
 Run `./dev dbus-monitor` for a QtDBus session-bus signal viewer with nREPL,
