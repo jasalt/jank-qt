@@ -115,6 +115,25 @@
     (when-not (contains? specs k)
       (fail (str base " requires " k) {:class cls :override k}))))
 
+(defn check-overrides!
+  "Validate class name, base and override map as defwidget does. Shared with
+   moc/defqobject's (extends ...) and (override ...) declarations."
+  [cls base specs]
+  (check-spec! cls base specs))
+
+(defn base-class
+  "{:header :cpp} for a supported base keyword, or nil."
+  [base]
+  (base-classes base))
+
+(defn override-source
+  "The C++ member for override k in class cls deriving from C++ base b."
+  [cls b k]
+  (-> (:cpp (overrides k))
+      (str/replace "$BASE" b)
+      (str/replace "$READY" "jqt_ready")
+      (str/replace "$CLASS" (str "\"" (name cls) "\""))))
+
 (defn- cpp-source [cls base ks]
   (let [c (name cls) b (:cpp (base-classes base))
         ctor (last (str/split b #"::"))]
@@ -123,13 +142,7 @@
          "class " c " final : public " b " {\npublic:\n"
          "  using " b "::" ctor ";\n"
          "  bool jqt_ready{};\n"
-         (apply str (for [k (sort ks)]
-                      (str "  "
-                           (-> (:cpp (overrides k))
-                               (str/replace "$BASE" b)
-                               (str/replace "$READY" "jqt_ready")
-                               (str/replace "$CLASS" (str "\"" c "\"")))
-                           "\n")))
+         (apply str (for [k (sort ks)] (str "  " (override-source cls b k) "\n")))
          "};\n"
          "namespace jqt_widget_generated { inline bool const " c "_registered = "
          "jqt_widget::register_generated<" c ">(\"" c "\"); }\n#endif\n")))
