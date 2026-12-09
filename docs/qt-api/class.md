@@ -31,6 +31,18 @@ form, so everything in that backend's guide still applies.
 
 `capabilities` holds this table as data.
 
+## Choosing a backend
+
+- `:generated`: customize a widget or list model by overriding virtuals
+  (`:size-hint` etc.) without new Qt metadata. Cheapest: public headers only.
+- `:moc`: overrides plus new properties, signals, slots or `Q_INVOKABLE`
+  methods with simple types (`:int :double :bool :string`), void var handlers.
+  Can also extend `:QObject`.
+- `:runtime`: full dynamic types, methods with typed results, or extending
+  another runtime class (`:extends "Base"`). Classes can be redefined in a
+  live process. No virtual overrides; needs private headers and a running Qt
+  application.
+
 ## Spec keys
 
 - `:backend`: required. There is no default, so the cost of a backend
