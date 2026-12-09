@@ -128,7 +128,7 @@ Build/run the standalone counter with `./run counter`. AOT nREPL is not availabl
 - Lifecycle: `start!`, `run!`, `stop!`/`quit!`, `running?`.
 - Objects: `make`, `add!`, `show!`, `destroy!`, `alive?`, `info`, `tree`, `find`, `children`.
 - Properties: `get`, `set!`, `set-quiet!`, `props`, `describe`.
-- Signals: `on!`, `off!`, `handlers`. `handlers` returns keyword keys for default (fewest-argument) overloads and exact signature strings for other overloads, so none are hidden. These keys can be passed directly to `off!`.
+- Signals: `on!`, `off!`, `handlers`. `(on! id signal f)` replaces the signal's default handler; `(on! id signal key f)` adds a handler under `key` alongside others, and `(off! id signal key)` removes just that one. Handlers run in connection order; a throwing handler skips the rest for that emission. `handlers` returns keyword keys for default (fewest-argument) overloads and exact signature strings for other overloads, so none are hidden. These keys can be passed directly to `off!`.
 - Scheduling: `later!`, `gui`, `*gui-timeout-ms*`, `on-error`.
 
 `(make cls props parent)` parents a child and adds it to the parent's layout. `:layout` accepts `:vbox`, `:hbox`, or `:grid`. `add!` accepts `{:stretch n}` or `{:row r :column c}`.
@@ -155,7 +155,7 @@ Read-only properties (`describe` reports them as `:read-only`) read with the sam
 
 All public Qt operations are safe from any thread. Calls from outside the GUI thread are queued and waited on, up to `*gui-timeout-ms*` (default 5000). Handlers and `later!` jobs run on the GUI thread. Do long work in a `future`, then update widgets with normal API calls or `later!`; a busy GUI thread causes callers to receive a `"GUI thread busy"` exception. See [docs/threads.md](docs/threads.md) for Qt's threading rules, jank concurrency status, and the proposed task API.
 
-Re-evaluating `on!` replaces that signal's handler. Pass a var (`#'on-click`) when redefinition should take effect immediately. Use `defonce` for windows you do not want to recreate on every evaluation. Callback exceptions go to `@on-error` and do not terminate the app by default. An `on-error` that itself throws is reported and the app keeps running. `run!` with `{:on-error :quit}` exits and rethrows.
+Re-evaluating `on!` replaces that signal's handler (or the handler under the same key). Pass a var (`#'on-click`) when redefinition should take effect immediately. Use `defonce` for windows you do not want to recreate on every evaluation. Callback exceptions go to `@on-error` and do not terminate the app by default. An `on-error` that itself throws is reported and the app keeps running. `run!` with `{:on-error :quit}` exits and rethrows.
 
 ## Platform notes / spikes
 

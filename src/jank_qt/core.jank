@@ -75,8 +75,11 @@
    (post-job! delay-ms f)
    nil))
 
+;; live-handlers: {id {method-index [[key f] ...]}} in connection order.
+;; A throwing handler is reported once through the error policy and skips the
+;; remaining handlers for that emission.
 (defn dispatch! [id method-index args]
-  (when-let [f (get-in @live-handlers [id method-index])]
+  (doseq [[_ f] (get-in @live-handlers [id method-index])]
     (apply f args))
   nil)
 
@@ -316,25 +319,54 @@
       (first (for [[_ choices] (:signals spec) choice choices
                    :when (= signal (:signature choice))] choice)))))
 
-(defn on! [id signal f]
-  (gui #(let [{:keys [index] :as method} (resolve-signal id signal)]
-          (when-not method (throw (ex-info (str "jank-qt: unknown signal " signal)
-                                           {:id id :signal signal :class (cpp/jqt.class_name id)})))
-          (when-not (ifn? f) (throw (ex-info "jank-qt: handler is not callable" {:id id :signal signal})))
-          (when-not (cpp/jqt.connect id index)
-            (throw (ex-info "jank-qt: could not connect signal" {:id id :signal signal})))
-          (swap! live-handlers assoc-in [id index] f)))
-  f)
+(defn- put-handler [entries k f]
+  (if (some #(= k (first %)) entries)
+    (mapv (fn [[ek ef :as e]] (if (= k ek) [k f] e)) entries)
+    (conj (or entries []) [k f])))
 
-(defn off! [id signal]
-  (gui #(when-let [{:keys [index]} (resolve-signal id signal)]
-          (swap! live-handlers update id dissoc index)))
-  nil)
+(defn- drop-handler [entries k]
+  (let [left (filterv #(not= k (first %)) entries)]
+    (when (seq left) left)))
+
+(defn on!
+  "Connect f to signal. (on! id signal f) replaces this signal's default
+   handler, so re-evaluating it in a REPL never stacks handlers.
+   (on! id signal key f) adds or replaces the handler under key, alongside
+   others. Handlers run in first-connection order. Returns f."
+  ([id signal f] (on! id signal :default f))
+  ([id signal k f]
+   (gui #(let [{:keys [index] :as method} (resolve-signal id signal)]
+           (when-not method (throw (ex-info (str "jank-qt: unknown signal " signal)
+                                            {:id id :signal signal :class (cpp/jqt.class_name id)})))
+           (when-not (ifn? f) (throw (ex-info "jank-qt: handler is not callable" {:id id :signal signal})))
+           (when (nil? k) (throw (ex-info "jank-qt: handler key must not be nil" {:id id :signal signal})))
+           (when-not (cpp/jqt.connect id index)
+             (throw (ex-info "jank-qt: could not connect signal" {:id id :signal signal})))
+           (swap! live-handlers update-in [id index] put-handler k f)))
+   f))
+
+(defn off!
+  "Remove all of signal's handlers, or only the handler under key."
+  ([id signal]
+   (gui #(when-let [{:keys [index]} (resolve-signal id signal)]
+           (swap! live-handlers update id dissoc index)))
+   nil)
+  ([id signal k]
+   (gui #(when-let [{:keys [index]} (resolve-signal id signal)]
+           (swap! live-handlers
+                  (fn [m] (let [left (drop-handler (get-in m [id index]) k)]
+                            (if left (assoc-in m [id index] left) (update m id dissoc index)))))))
+   nil))
 
 (defn handlers
-  "Registered handlers: keywords for default overloads, exact signatures for others."
+  "Registered handlers as {signal f} for default handlers; signals that have
+   keyed handlers map to {key f} instead. Keys are keywords for default
+   overloads and exact signature strings for others, usable with off!."
   [id]
   (gui #(if-not (cpp/jqt.alive id) {}
           (let [names (:signal-keys (object-spec id))]
-            (into {} (for [[index f] (clojure.core/get @live-handlers id)]
-                       [(names index) f]))))))
+            (into {} (for [[index entries] (clojure.core/get @live-handlers id)]
+                       [(names index)
+                        (if (= [:default] (mapv first entries))
+                          (second (first entries))
+                          (into {} entries))]))))))

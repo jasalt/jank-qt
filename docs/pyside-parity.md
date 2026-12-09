@@ -6,7 +6,7 @@ PySide application patterns. Ordered by how often a gap blocks real apps.
 
 | # | Gap | Feasibility | Status |
 |---|-----|-------------|--------|
-| 1 | Multiple handlers per signal | cheap | planned |
+| 1 | Multiple handlers per signal | cheap | done (keyed handlers) |
 | 2 | Event hooks via event filters | cheap | planned |
 | 3 | QVariant / list / map / QObject* types | moderate | planned |
 | 4 | Per-object jank state | cheap | planned |
@@ -55,7 +55,10 @@ map cleared on destruction.
 
 `qt/on!` stored one handler per (object, signal); a second call replaced the
 first. PySide allows many connections and disconnecting a specific one.
-Feasible: handler collections and connection tokens.
+**Done:** `(on! id signal key f)` adds keyed handlers; `(off! id signal key)`
+removes one. Unkeyed `on!` still replaces only the default handler, keeping
+REPL re-evaluation idempotent. Keys play the role of PySide connection
+handles. Applies to all objects, not just runtime classes.
 
 ## 5. Threads
 

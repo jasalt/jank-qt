@@ -97,6 +97,26 @@
               (qt/off! button "clicked(bool)")
               (check "off exact overload" {} (qt/handlers button)))
            #(let [seen (atom [])]
+              (qt/on! button :clicked (fn [] (swap! seen conj :default)))
+              (qt/on! button :clicked :log (fn [] (swap! seen conj :log)))
+              (qt/on! button :clicked :audit (fn [] (swap! seen conj :audit)))
+              (qt/on! button :clicked :log (fn [] (swap! seen conj :log2)))
+              (cpp/jqt_test.click (cpp/cast cpp/long button))
+              (check "keyed handlers run in connection order" [:default :log2 :audit] @seen)
+              (check "handlers shows keyed map" #{:default :log :audit}
+                     (set (keys (:clicked (qt/handlers button)))))
+              (qt/off! button :clicked :log)
+              (qt/on! button :clicked (fn [] (swap! seen conj :default2)))
+              (reset! seen [])
+              (cpp/jqt_test.click (cpp/cast cpp/long button))
+              (check "off key leaves others; default replaced in place" [:default2 :audit] @seen)
+              (qt/off! button :clicked :default)
+              (qt/off! button :clicked :audit)
+              (check "removing last key forgets signal" {} (qt/handlers button))
+              (qt/on! button :clicked :a (fn []))
+              (qt/off! button :clicked)
+              (check "off without key removes all" {} (qt/handlers button)))
+           #(let [seen (atom [])]
               (def var-handler (fn [] (swap! seen conj :old)))
               (qt/on! button :clicked #'var-handler)
               (alter-var-root #'var-handler (fn [_] (fn [] (swap! seen conj :new))))
@@ -151,7 +171,7 @@
               :wait)]
           ran)))
      {:on-error :print})
-    (check "all steps ran" 24 @ran))
+    (check "all steps ran" 25 @ran))
   (let [e (try (qt/run! (fn []
                           (let [b (qt/make :QPushButton {})]
                             (qt/on! b :clicked (fn [] (throw (ex-info "strict" {}))))
