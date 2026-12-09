@@ -189,6 +189,12 @@ application code, beyond `native/with`.
 - **Methods and constructors:** typed calls through `native/with` for
   constructors and static methods, with phase 1 conversions applied. Returned
   QObject pointers convert back to weak ids.
+  - **Done:** `convert<T *>` for QObject subclasses (ids both ways, checked);
+    `native/defctor` and `native/make` for typed constructors. `cpp/new`
+    can't be used for Qt-owned objects: it allocates on the GC heap.
+    Static methods already work through `cpp/` with the conversions
+    (`(cpp/QDir.cleanPath (str "/a/../b"))`), except parameters of view types
+    such as `QAnyStringView`, which can't own converted data.
 - **Enums and flags:** keyword and keyword-set conversion for enum and
   `QFlags<T>` parameters (phase 1 traits).
   - **Done:** `QFlags` of registered flags convert generically; enums need a
@@ -341,7 +347,7 @@ Implicit conversion is for ergonomics, not for inner loops.
 |-------|------|--------|
 | 0 | Contracts ADR | done ([ADR](adr/2026-12-09-jank-native-api-contracts.md)); error `:phase` done |
 | 1 | Conversions and native resources | value conversions done; E1 and E2 (native resources) open |
-| 2 | Typed interop | `batch!`, `defsignal`/`connect!` and enums/flags done; methods and B2 open |
+| 2 | Typed interop | done except benchmark B2 |
 | 3a | Curated overrides | done: [`defwidget`](qt-api/widget.md), paint and model migrated |
 | 3b | Unified class DSL | planned; E4 open |
 | 4 | Tasks | proposal in [threads](qt-api/threads.md) |

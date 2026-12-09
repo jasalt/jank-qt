@@ -27,7 +27,7 @@ Public values use maps for structured Qt values, everywhere:
 | `QColor` | `"#rrggbb"`, or `"#aarrggbb"` when not opaque |
 | `QString`, `QUrl` | string |
 | `QStringList` | vector of strings |
-| QObject pointer | integer id |
+| QObject pointer | integer id (typed interop: arguments take ids, checked with `qobject_cast`) |
 | enum / flags | keyword / set of keywords (typed interop: declared enums, `Q_FLAG` flags) |
 
 Paint display lists keep flat `[x y]` point vectors on purpose: they are dense

@@ -58,7 +58,7 @@ the same shapes as `qt/get`:
 | registered enum (see below) | kebab-case keyword: `Qt::AlignLeft` ↔ `:align-left` |
 | registered flags (`Qt::Alignment`) | set of keywords; arguments also take a keyword, any collection or an integer mask |
 | other enums | `cpp/QComboBox.AdjustToContents` in; `(cpp/cast cpp/int e)` out |
-| `QObject *` result | `(cpp/jqt.id_of p)` turns it into a handle |
+| `QObject *` and subclasses | id (nil for null); arguments take an id or nil, checked with `qobject_cast` |
 
 Arguments convert implicitly; so do results returned from the body.
 Where jank needs the C++ type explicitly (for example `cpp/.resize`'s
@@ -70,6 +70,30 @@ A value that doesn't fit throws `jqt::convert_error` (a `std::exception`):
 (try (n/with [w QWidget id] (cpp/.resize w (cpp/cast cpp/QSize {:width 1.5 :height 2})))
      (catch cpp/jqt.convert_error e (cpp/.what e)))
 ```
+
+Pointer results become ids only where they cross into jank: at the end of a
+`with` body, or when bound with `let`. Inside a C++ expression such as
+`(cpp/.parentWidget x)` passed straight to another call, the pointer stays
+native. An argument with the wrong class or a dead id throws
+`jqt::convert_error`. No ownership changes hands: an unparented object
+returned from C++ lives until `qt/destroy!`, and a parented one belongs to
+its parent.
+
+### Constructing objects
+
+jank's `cpp/new` allocates on the GC heap, but Qt frees owned objects with
+`delete`, which crashes. Declare typed constructors instead:
+
+```clojure
+(n/defctor QToolBar [] [QString QWidget*])    ; top level: one vector per overload
+(def bar (n/make QToolBar (str "Tools") window))  ; id, on the GUI thread
+```
+
+Arguments convert as above. Repeating a declaration is harmless. Static
+methods need no declaration: `(cpp/QDir.cleanPath (str "/a/../b"))`.
+Parameters of view types such as `QAnyStringView` (`QColor::fromString`)
+don't convert; wrap them in a `cpp/raw` function taking `QString`. Classes in
+`qt/make`'s built-in list don't need `defctor`.
 
 ### Enums and flags
 

@@ -11,7 +11,13 @@
 (n/defenum Qt Orientation)           ; predeclared in convert.hpp
 (n/defnative QToolBar)
 (cpp/raw "namespace jqt_native_test { inline long long toolbar() { return jqt::id_of(new QToolBar); }
-inline long long form() { return jqt::id_of(new QFormLayout); } }")
+inline long long form() { return jqt::id_of(new QFormLayout); }
+inline QWidget *child(QWidget *parent) { return new QLabel(parent); }
+inline QObject *none() { return nullptr; }
+inline bool is_null(QWidget *w) { return w == nullptr; }
+inline bool is_button(QPushButton *b) { return b != nullptr; } }")
+(n/defctor QToolBar [] [QString QWidget*])
+(n/defctor QToolBar [QString QWidget*])   ; repeated declarations are harmless
 (n/defsignal QToolBar orientationChanged)
 (n/defsignal QComboBox currentIndexChanged)
 (n/defsignal QComboBox activated [int])
@@ -66,6 +72,31 @@ inline long long form() { return jqt::id_of(new QFormLayout); } }")
       (assert (thrown? #(cpp/.setLabelAlignment l #{:align-left :nope}))))
      (qt/destroy! form))
     (qt/destroy! s)))
+
+(defn- pointer-tests [w]
+  ;; QObject pointer results are ids (nil for null), arguments take ids.
+  (assert (nil? (cpp/jqt_native_test.none)))
+  (assert (cpp/jqt_native_test.is_null nil))
+  (let [l (identity (cpp/jqt_native_test.child w))]
+    (assert (= "QLabel" (n/with [x QObject l] (cpp/.className (cpp/.metaObject x)))))
+    (assert (= w (n/with [x QWidget l] (cpp/.parentWidget x))))
+    (let [b (qt/make :QPushButton {})]
+      (n/with [x QWidget b] (cpp/.setParent x w))
+      (assert (= w (n/with [x QWidget b] (cpp/.parentWidget x))))
+      (assert (cpp/jqt_native_test.is_button b))
+      ;; Wrong class, dead ids and non-ids throw convert errors.
+      (assert (thrown? #(cpp/jqt_native_test.is_button l)))
+      (assert (thrown? #(cpp/jqt_native_test.is_null (identity 999999))))
+      (assert (thrown? #(cpp/jqt_native_test.is_null :w)))))
+  ;; defctor/make: typed constructors on the GUI thread, Qt parent ownership.
+  (let [t (n/make QToolBar)
+        u (n/make QToolBar (str "Tools") w)]
+    (assert (= "QToolBar" (n/with [x QObject t] (cpp/.className (cpp/.metaObject x)))))
+    (assert (= "Tools" (n/with [x QToolBar u] (cpp/.windowTitle x))))
+    (assert (= w (n/with [x QWidget u] (cpp/.parentWidget x))))
+    (assert (thrown? #(n/make QToolBar (str "x") :not-a-widget)))
+    (qt/destroy! t)
+    u))
 
 (defn- typed-signal-tests [combo]
   (let [seen (atom [])
@@ -161,6 +192,11 @@ inline long long form() { return jqt::id_of(new QFormLayout); } }")
       (assert (thrown? #(n/with [c QComboBox not-an-id] (cpp/.count c)))))
     (typed-signal-tests combo)
     (enum-tests combo)
+    (let [parent (qt/make :QWidget {})
+          u (pointer-tests parent)]
+      (qt/destroy! parent)
+      (cpp/jqt.drain_deletes)
+      (assert (not (qt/alive? u))))   ; owned by its parent
     ;; From a worker thread the body runs on the GUI thread; the GUI thread
     ;; must not block on the worker, so the result comes back via later!.
     (future

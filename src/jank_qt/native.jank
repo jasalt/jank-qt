@@ -27,8 +27,8 @@
 (defmacro with
   "Bind sym to the object id's C++ pointer, checked with qobject_cast, and
    run body on the GUI thread. Returns body's value, which must be a jank
-   value. Qt value types (QString, QSize, QColor, ...) convert implicitly
-   (see convert.hpp); convert enums with cpp/cast cpp/int.
+   value. Qt value types (QString, QSize, QColor, ...), declared enums,
+   flags and QObject pointers (as ids) convert implicitly; see convert.hpp.
 
    (with [c QComboBox id]
      (cpp/.addItem c (str \"one\"))
@@ -64,6 +64,44 @@
          guard (str "JQT_ENUM_" (cpp-ident t))]
      `(cpp/raw ~(str "#include \"jank_qt/native.hpp\"\n#include <" header ">\n"
                      "#ifndef " guard "\n#define " guard "\nJQT_ENUM(" t ")\n#endif")))))
+
+(defn- cpp-param [i t]
+  (let [t (name t)]
+    (str (if (str/ends-with? t "*") t (str t " const &")) " a" i)))
+
+(defmacro defctor
+  "Declare typed constructors for class cls, one per parameter vector of C++
+   type names. Arguments convert like `with` values; QObject pointer
+   parameters take ids. Construct with `make`:
+
+   (defctor QToolBar [] [QString] [QString QWidget*])
+   (make QToolBar (str \"Tools\") window)   ; => id
+
+   jank's cpp/new can't be used for Qt objects: it allocates on the GC heap,
+   and Qt frees parented objects with delete. Use as a top-level form.
+   header defaults to the class name; pass it as a string first:
+   (defctor \"QtWidgets\" QToolBar [QString])."
+  [& args]
+  (let [[header cls & sigs] (if (string? (first args)) args (cons nil args))
+        c (name cls)
+        guard (fn [sig] (str "JQT_CTOR_" (cpp-ident (str c "__" (str/join "_" (map name sig))))))]
+    (when-not (and (seq sigs) (every? vector? sigs))
+      (throw (ex-info "jank-qt.native/defctor expects parameter vectors" {:class cls :sigs sigs})))
+    `(cpp/raw ~(apply str "#include \"jank_qt/native.hpp\"\n#include <" (or header c) ">\n"
+                     (for [sig sigs
+                           :let [ps (map-indexed cpp-param sig)
+                                 as (map #(str "a" %) (range (count sig)))]]
+                       (str "#ifndef " (guard sig) "\n#define " (guard sig) "\n"
+                            "namespace jqt::ctor { inline ::" c " *" c "(" (str/join ", " ps) ") { "
+                            "::jqt::ensure_app(); return new ::" c "(" (str/join ", " as) "); } }\n"
+                            "#endif\n"))))))
+
+(defmacro make
+  "Construct a C++ QObject declared with defctor on the GUI thread; returns its
+   id. Unparented objects live until qt/destroy!; parented ones are owned by
+   the parent, as in Qt."
+  [cls & args]
+  `(qt/gui (fn [] (cpp/jqt.id_of (~(symbol "cpp" (str "jqt.ctor." (name cls))) ~@args)))))
 
 ;; Typed signal connections (typed.hpp). Qt holds only (id, key) integers;
 ;; handlers live here, keyed by connection.
