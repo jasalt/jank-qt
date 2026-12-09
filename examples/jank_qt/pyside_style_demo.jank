@@ -7,11 +7,12 @@
    - several keyed handlers on one signal, toggled independently     (item 1)
    - per-object jank state instead of self.attr                      (item 4)
 
-   Drag on the canvas to record strokes (sizes only; nothing is drawn, since
-   painting needs a widget base class). Ctrl+Z or the button undoes, Escape
+   Drag on the paint widget to draw strokes (item 6).
+   Ctrl+Z or the button undoes, Escape
    cancels the stroke in progress."
   (:require [jank-qt.core :as qt]
-            [jank-qt.dynamic :as dynamic]))
+            [jank-qt.dynamic :as dynamic]
+            [jank-qt.paint :as paint]))
 
 (defonce ui-state (atom {}))
 (defn- ui [k] (get @ui-state k))
@@ -36,19 +37,31 @@
    :slots [{:name "undo" :handler #'undo!}]
    :methods [{:name "summary" :params [:list] :result :map :handler #'stroke-summary}]})
 
+(defn draw [_id _width _height]
+  (let [sketch (ui :sketch)
+        current (qt/state sketch :current)]
+    (into [[:background "#ffffff"]]
+          (concat (map (fn [points] [:polyline "#2459a6" 3 points])
+                       (qt/get sketch :strokes))
+                  (when current [[:polyline "#e87524" 3 current]])))))
+
+(defn repaint! [& _] (paint/update! (ui :canvas)))
+
 ;; --- input: event hooks -------------------------------------------------------
 
 (defn- point [ev] [(long (:x ev)) (long (:y ev))])
 
 (defn press! [ev]
   (when (= :left (:button ev))
-    (qt/assoc-state! (ui :sketch) :current [(point ev)]))
+    (qt/assoc-state! (ui :sketch) :current [(point ev)])
+    (repaint!))
   true) ; consumed: the frame itself has no use for it
 
 (defn move! [ev]
   ;; Mouse-move without a button only arrives with mouse tracking; harmless.
   (when (qt/state (ui :sketch) :current)
-    (qt/swap-state! (ui :sketch) update :current conj (point ev)))
+    (qt/swap-state! (ui :sketch) update :current conj (point ev))
+    (repaint!))
   true)
 
 (defn release! [ev]
@@ -63,7 +76,7 @@
     (and (= :z (:key ev)) (contains? (:modifiers ev) :control))
     (do (dynamic/invoke! (ui :sketch) "undo()") true)
     (= :escape (:key ev))
-    (do (qt/swap-state! (ui :sketch) dissoc :current) true)
+    (do (qt/swap-state! (ui :sketch) dissoc :current) (repaint!) true)
     :else nil)) ; not consumed: normal key handling continues
 
 ;; --- several listeners on one signal -----------------------------------------
@@ -95,8 +108,8 @@
   (let [cls (dynamic/define! "Sketch" spec)
         w (qt/make :QWidget {:layout :vbox :window-title "Sketch (0)"})
         sketch (qt/make cls {} w)
-        canvas (qt/make :QFrame {:minimum-size {:width 360 :height 220}
-                                 :frame-shape :box :object-name "canvas"} w)
+        canvas (paint/make #'draw {:minimum-size {:width 360 :height 220}
+                                   :object-name "canvas"} w)
         status (qt/make :QLabel {:text "0 strokes, 0 points"} w)
         undo (qt/make :QPushButton {:text "Undo (Ctrl+Z)"} w)
         log (qt/make :QCheckBox {:text "Log changes"} w)]
@@ -108,6 +121,7 @@
     (qt/on! sketch :strokes-changed :status #'show-status!)
     (qt/on! sketch :strokes-changed :title #'show-title!)
     (qt/on! sketch :strokes-changed :stats #'update-stats!)
+    (qt/on! sketch :strokes-changed :paint #'repaint!)
     (qt/on! sketch :tool-changed #'tool-changed!)
     (qt/on! undo :clicked #(dynamic/invoke! sketch "undo()"))
     (qt/on! log :toggled #'logging!)

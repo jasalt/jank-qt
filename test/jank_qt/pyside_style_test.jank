@@ -4,7 +4,16 @@
             [jank-qt.pyside-style-demo :as demo])
   (:include "jank_qt/kernel.hpp" "QMouseEvent" "QKeyEvent"))
 
-(cpp/raw "namespace jqt_pyside_test {
+(cpp/raw "#include <QImage>
+#include <QPainter>
+namespace jqt_pyside_test {
+inline jqt::object_ref pixel(long long id, int x, int y) {
+  auto *w = jqt::widget(id);
+  QImage image(w->size(), QImage::Format_ARGB32);
+  image.fill(Qt::transparent);
+  w->render(&image);
+  return jqt::str(image.pixelColor(x, y).name());
+}
 inline void mouse(long long id, int type, int x, int y) {
   auto t = static_cast<QEvent::Type>(type);
   auto b = t == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
@@ -47,7 +56,7 @@ inline int key_escape() { return Qt::Key_Escape; } }")
     (assert (= "2 strokes, 5 points" (qt/get status :text)))
     (assert (= "Sketch (2)" (qt/get w :window-title)))
     (assert (= {"strokes" 2 "points" 5} (qt/get sketch :stats)))
-    (assert (= #{:status :title :stats} (set (keys (:strokes-changed (qt/handlers sketch))))))
+    (assert (= #{:status :title :stats :paint} (set (keys (:strokes-changed (qt/handlers sketch))))))
     ;; Escape cancels an in-progress stroke held in object state.
     (mouse canvas (cpp/jqt_pyside_test.press) 5 5)
     (assert (= [[5 5]] (qt/state sketch :current)))
@@ -55,6 +64,13 @@ inline int key_escape() { return Qt::Key_Escape; } }")
     (assert (nil? (qt/state sketch :current)))
     (mouse canvas (cpp/jqt_pyside_test.release) 6 6)
     (assert (= 2 (count (qt/get sketch :strokes))))
+    ;; Render through QWidget::render: exercises the native paintEvent.
+    (assert (= "#2459a6" (cpp/jqt_pyside_test.pixel canvas 15 15)))
+    (assert (= "#ffffff" (cpp/jqt_pyside_test.pixel canvas 100 100)))
+    (mouse canvas (cpp/jqt_pyside_test.press) 50 50)
+    (assert (= "#e87524" (cpp/jqt_pyside_test.pixel canvas 50 50)))
+    (press-key w (cpp/jqt_pyside_test.key_escape) false)
+    (assert (= "#ffffff" (cpp/jqt_pyside_test.pixel canvas 50 50)))
     ;; Ctrl+Z undoes through the runtime slot; undone strokes go to state.
     (press-key w (cpp/jqt_pyside_test.key_z) true)
     (assert (= "1 strokes, 3 points" (qt/get status :text)))

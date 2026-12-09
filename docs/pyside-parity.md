@@ -11,7 +11,7 @@ PySide application patterns. Ordered by how often a gap blocks real apps.
 | 3 | QVariant / list / map / QObject* types | moderate | done |
 | 4 | Per-object jank state | cheap | done (`qt/state`) |
 | 5 | Model base classes (QAbstractListModel) | per-class native wrapper | initial list model done; [guide](qt-api/model.md) |
-| 6 | Widget base classes, paintEvent | per-class native wrapper | open |
+| 6 | Widget base classes, paintEvent | per-class native wrapper | initial paint widget done; [guide](qt-api/paint.md) |
 | 7 | Threads / queued delivery | needs design | open |
 | 8 | QML registration | hard, separate track | open |
 | 9 | Runtime class inheritance | moderate | open |
@@ -103,8 +103,9 @@ matched builds. Accepted cost of the experiment; moc remains the fallback.
 
 `examples/jank_qt/pyside_style_demo.jank` (`./dev pyside-style-demo`) uses
 items 1–4 together; `test/jank_qt/pyside_style_test.jank` drives it with real
-mouse and key events. It records strokes as data and shows counts only:
-drawing them needs the widget base class with paint events (item 6).
+mouse and key events. It also uses the native paint widget (item 6) to draw
+saved strokes in blue and the in-progress stroke in orange. Its test renders
+the widget to an image and checks pixels.
 
 | Feature | In the demo |
 |---|---|

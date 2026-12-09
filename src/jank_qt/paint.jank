@@ -1,0 +1,26 @@
+(ns jank-qt.paint
+  "Public-API QWidget paintEvent trampoline. Painter lifetime stays in C++."
+  (:require [jank-qt.core :as qt])
+  (:include "jank_qt/paint.hpp"))
+
+(defn dispatch! [id width height]
+  (if-let [f (qt/state id :paint-handler)] (f id width height) []))
+
+(defn make
+  "Create a paint widget. Handler (f id width height) returns a vector of
+   [:background color] and [:polyline color width [[x y] ...]] commands.
+   Colors are Qt color strings. Background defaults to white; all strokes
+   draw over it. Pass a var for live redefinition. Do not mutate UI in paint."
+  ([f props] (make f props 0))
+  ([f props parent]
+   (when-not (ifn? f) (throw (ex-info "paint: handler must be callable" {})))
+   (qt/gui (fn []
+             (let [id (qt/make :JankPaintWidget props parent)]
+               (qt/assoc-state! id :paint-handler f)
+               id)))))
+
+(defn update!
+  "Schedule a repaint (Qt coalesces requests). Safe from worker threads."
+  [id]
+  (qt/gui #(cpp/jqt_paint.update id))
+  nil)
