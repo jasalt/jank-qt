@@ -1,0 +1,144 @@
+(ns jank-qt.bench
+  "Benchmarks B1-B6 from docs/pyside-improvement.md. Run with ./run bench,
+   or ./run bench B3 B5 for some cases (B7 waits for phase 5).
+   Prints one line per case: name, iterations, microseconds per iteration.
+   Numbers are for comparing cases on one machine, not absolute targets."
+  (:require [jank-qt.core :as qt]
+            [jank-qt.native :as n]
+            [jank-qt.model :as model]
+            [jank-qt.paint :as paint])
+  (:include "jank_qt/native.hpp" "jank_qt/widget.hpp" "QImage" "chrono"))
+
+(cpp/raw "namespace jqt_bench {
+inline double now_us() {
+  return std::chrono::duration<double, std::micro>(
+    std::chrono::steady_clock::now().time_since_epoch()).count(); }
+inline void emit_value(long long id, int v) { static_cast<QSlider *>(jqt::object(id))->setValue(v); }
+inline long long read_rows(long long id, int rows) {
+  auto *m = jqt_widget::list(id);
+  long long n{};
+  for(int i{}; i < rows; ++i) n += m->data(m->index(i, 0), Qt::DisplayRole).toString().size();
+  return n; }
+inline void render(long long id) {
+  auto *w = jqt::widget(id);
+  QImage image(w->size(), QImage::Format_ARGB32);
+  w->render(&image); }
+inline void render_native(int n) {
+  QImage image(320, 200, QImage::Format_ARGB32);
+  QPainter p(&image);
+  p.setRenderHint(QPainter::Antialiasing);
+  p.fillRect(image.rect(), Qt::white);
+  QPen pen{ QColor(\"#2459a6\"), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin };
+  for(int i{}; i < n; ++i) {
+    p.setPen(pen);
+    QPolygonF pts; pts << QPointF(i % 300, 10) << QPointF((7 * i) % 300, 150);
+    p.drawPolyline(pts); } }
+inline QString echo(QString const &s) { return s; }
+inline QStringList echo_list(QStringList const &l) { return l; } }")
+
+(n/defsignal QSlider valueChanged)
+(n/defsignal QAbstractSlider valueChanged)
+
+(defn- now [] (cpp/jqt_bench.now_us))
+
+(defn- pad [s width]
+  (let [s (str s)] (str s (apply str (repeat (max 0 (- width (count s))) " ")))))
+(defn- lpad [s width]
+  (let [s (str s)] (str (apply str (repeat (max 0 (- width (count s))) " ")) s)))
+(defn- fixed2 [x]
+  (let [n (long (+ 0.5 (* 100.0 x)))
+        cents (mod n 100)]
+    (str (quot n 100) "." (when (< cents 10) "0") cents)))
+
+(defn- bench
+  "Run f n times after a warm-up; print and return microseconds per call."
+  [label n f]
+  (dotimes [_ (min 100 (max 1 (quot n 10)))] (f))
+  (let [start (now)]
+    (dotimes [_ n] (f))
+    (let [per (/ (- (now) start) n)]
+      (println (str (pad label 44) (lpad n 7) "  " (lpad (fixed2 per) 12) " us"))
+      per)))
+
+(defn- b1 [label]
+  (bench "B1 qt/get :value" 20000 #(qt/get label :value))
+  (bench "B1 qt/set! :value" 20000 #(qt/set! label {:value 3}))
+  (bench "B1 native/with value()" 20000 #(n/with [s QSlider label] (cpp/.value s)))
+  (bench "B1 native/with setValue()" 20000 #(n/with [s QSlider label] (cpp/.setValue s 3))))
+
+(defn- b2 [w labels]
+  (let [texts (mapv #(str "text " %) (range 100))]
+    (bench "B2 100 x qt/set! :text" 200
+           #(dotimes [i 100] (qt/set! (labels i) {:text (texts i)})))
+    (bench "B2 qt/batch! of 100 :set!" 200
+           #(qt/batch! (mapv (fn [i] [:set! (labels i) {:text (texts i)}]) (range 100))))
+    ;; From another thread each call is a blocking round trip to the GUI thread.
+    (let [done (promise)]
+      (future
+        (deliver done
+                 [(bench "B2 worker: 100 x qt/set! :text" 20
+                         #(dotimes [i 100] (qt/set! (labels i) {:text (texts i)})))
+                  (bench "B2 worker: qt/batch! of 100 :set!" 20
+                         #(qt/batch! (mapv (fn [i] [:set! (labels i) {:text (texts i)}]) (range 100))))]))
+      done)))
+
+(defn- b3 [slider]
+  (let [hits (atom 0)
+        step (atom 0)
+        fire #(cpp/jqt_bench.emit_value slider (cpp/cast cpp/int (swap! step (fn [v] (- 1 v)))))]
+    (qt/on! slider :value-changed (fn [_] (swap! hits inc)))
+    (bench "B3 signal -> qt/on! handler" 20000 fire)
+    (qt/off! slider :value-changed)
+    (n/connect! slider :QAbstractSlider/value-changed (fn [_] (swap! hits inc)))
+    (bench "B3 signal -> typed connect! handler" 20000 fire)
+    (n/disconnect! slider :QAbstractSlider/value-changed)))
+
+(def rows (vec (map #(str "row " %) (range 10000))))
+(defn- row-count [_] (count rows))
+(defn- data [_ index role] (when (= :display role) (rows (:row index))))
+
+(defn- b4 []
+  (let [m (model/make {:row-count #'row-count :data #'data})]
+    (bench "B4 model data() x 10k rows" 3
+           #(cpp/jqt_bench.read_rows m (cpp/cast cpp/int 10000)))
+    (qt/destroy! m)))
+
+(def commands (atom []))
+(defn- draw [_ _ _] @commands)
+
+(defn- b5 [w]
+  (reset! commands (into [[:background "#ffffff"]]
+                         (map (fn [i] [:polyline "#2459a6" 2 [[(mod i 300) 10] [(mod (* 7 i) 300) 150]]])
+                              (range 10000))))
+  (let [c (paint/make #'draw {:minimum-size {:width 320 :height 200}} w)]
+    (qt/set! c {:size {:width 320 :height 200}})
+    (bench "B5 paint 10k polylines (render)" 2 #(cpp/jqt_bench.render c))
+    (bench "B5 validate 10k commands only" 2 #(paint/validate @commands))
+    (bench "B5 same 10k lines drawn in C++" 2 #(cpp/jqt_bench.render_native (cpp/cast cpp/int 10000)))
+    (qt/destroy! c)))
+
+(defn- b6 []
+  (let [s (apply str (repeat 1000 "λx"))
+        l (vec (repeat 1000 "item"))]
+    (bench "B6 2000-char string, implicit convert<T>" 5000 #(cpp/jqt_bench.echo s))
+    (bench "B6 2000-char string, explicit qstr/str" 5000 #(cpp/jqt.str (cpp/jqt.qstr s)))
+    (bench "B6 1000-string vector, implicit" 500 #(cpp/jqt_bench.echo_list l))))
+
+(defn -main [& args]
+  (let [only (set args)
+        on? #(or (empty? only) (contains? only %))]
+  (qt/run!
+    (fn []
+      (let [w (qt/make :QWidget {:layout :vbox})
+            slider (qt/make :QSlider {} w)
+            labels (mapv (fn [_] (qt/make :QLabel {} w)) (range 100))]
+        (println (str (pad "case" 44) (lpad "n" 7) "  " (lpad "per call" 15)))
+        (when (on? "B1") (b1 slider))
+        (let [worker (if (on? "B2") (b2 w labels) (doto (promise) (deliver nil)))]
+          (when (on? "B3") (b3 slider))
+          (when (on? "B4") (b4))
+          (when (on? "B5") (b5 w))
+          (when (on? "B6") (b6))
+          ;; The worker's calls need the event loop; collect them last.
+          (future @worker (qt/later! 0 qt/stop!)))))
+    {:on-error :quit})))

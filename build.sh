@@ -46,5 +46,5 @@ esac
 lib_flags=()
 [[ -n ${JQT_NIX_ENV:-} ]] || lib_flags=(-L /usr/lib64)
 "$JANK" -O"$OPT" "${flags[@]}" -I src "${lib_flags[@]}" \
-  --module-path "src:examples:test" compile "jank-qt.$name" --name "$name"
+  --module-path "src:examples:test:bench" compile "jank-qt.$name" --name "$name"
 echo "built target/$name"
