@@ -50,7 +50,7 @@ namespace jqt_model
         auto const value{ call_model("model-data", make_box(jqt::id_of(const_cast<list_model *>(this))),
                                         index_info(i), make_box(role)) };
         result = jqt::to_variant(value);
-      }, "data", jqt::id_of(const_cast<list_model *>(this)));
+      }, "data", jqt::id_of(const_cast<list_model *>(this)), "override");
       return result;
     }
 
@@ -62,7 +62,7 @@ namespace jqt_model
         if(!jank::runtime::truthy(call_model("model-editable", make_box(jqt::id_of(this))))) return;
         changed = jank::runtime::truthy(call_model("model-set-data", make_box(jqt::id_of(this)),
                                                     index_info(i), make_box(role), jqt::to_jank(value)));
-      }, "set-data", jqt::id_of(const_cast<list_model *>(this)));
+      }, "set-data", jqt::id_of(const_cast<list_model *>(this)), "override");
       if(changed) emit dataChanged(i, i, {}); // editing can affect display and derived roles
       return changed;
     }
@@ -79,7 +79,7 @@ namespace jqt_model
            || value.get_type() == jank::runtime::object_type::small_integer)
           result = Qt::ItemFlags{ static_cast<int>(jank::runtime::to_int(value)) };
         else throw std::runtime_error{ "jank-qt: model flags must return an integer or nil" };
-      }, "flags", jqt::id_of(const_cast<list_model *>(this)));
+      }, "flags", jqt::id_of(const_cast<list_model *>(this)), "override");
       return result;
     }
 
@@ -100,7 +100,7 @@ namespace jqt_model
           result[static_cast<int>(jank::runtime::to_int(number))] =
             jank::runtime::to_string(name).c_str();
         }
-      }, "roles", jqt::id_of(const_cast<list_model *>(this)));
+      }, "roles", jqt::id_of(const_cast<list_model *>(this)), "override");
       return result;
     }
 
@@ -145,7 +145,7 @@ namespace jqt_model
         if(n < 0 || n > std::numeric_limits<int>::max())
           throw std::runtime_error{ "jank-qt: model row-count is out of range" };
         result = static_cast<int>(n);
-      }, operation, jqt::id_of(const_cast<list_model *>(this)));
+      }, operation, jqt::id_of(const_cast<list_model *>(this)), "override");
       return result;
     }
   };

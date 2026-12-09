@@ -113,19 +113,23 @@ namespace jqt
   }
 
   inline bool report_error(object_ref value, char const *kind, std::string const &what,
-                           char const *ctx, long long id)
+                           char const *ctx, long long id, char const *phase)
   {
     try
     {
       return jank::runtime::truthy(call_var("callback-error!", value, make_box(kind),
-                                           make_box(what.c_str()), make_box(ctx), make_box(id)));
+                                           make_box(what.c_str()), make_box(ctx), make_box(id),
+                                           make_box(phase)));
     }
     catch(...) { std::cerr << "jank-qt: on-error threw: " << what << std::endl; }
     return false;
   }
 
+  // Run a Qt-invoked callback; exceptions never unwind into Qt. phase is
+  // "handler" (signal/event/slot handlers), "override" (virtual functions)
+  // or "call" (jobs, cleanup); see the contracts ADR.
   template <typename F>
-  void guard(F &&f, char const *ctx, long long id = 0)
+  void guard(F &&f, char const *ctx, long long id = 0, char const *phase = "handler")
   {
     try { f(); }
     catch(...)
@@ -137,9 +141,10 @@ namespace jqt
       try { throw; }
       catch(object_ref const &e) { value = e; kind = "value"; what = jank::runtime::to_code_string(e); }
       catch(jank::error_ref const &e) { kind = "error"; what = e->message; }
+      catch(convert_error const &e) { kind = "convert"; what = e.what(); }
       catch(std::exception const &e) { kind = "exception"; what = e.what(); }
       catch(...) {}
-      if(report_error(value, kind, what, ctx, id)) return;
+      if(report_error(value, kind, what, ctx, id, phase)) return;
       if(!pending_exception) pending_exception = thrown;
       if(qApp) qApp->exit(1);
     }
@@ -161,7 +166,7 @@ namespace jqt
     objects[id] = o;
     QObject::connect(o, &QObject::destroyed, [id] {
       objects.erase(id);
-      guard([id] { call_var("forget!", make_box(id)); }, "destroyed");
+      guard([id] { call_var("forget!", make_box(id)); }, "destroyed", 0, "call");
     });
     return id;
   }
@@ -540,7 +545,7 @@ namespace jqt
         for(int i{}; i < m.parameterCount(); ++i)
           values = values.push_back(to_jank(QVariant{ m.parameterMetaType(i), args[i + 1] }));
         call_var("dispatch!", make_box(id), make_box(m.methodIndex()),
-                 make_box<persistent_vector>(values));
+                 make_box<persistent_vector>(values), make_box(name.constData()));
       }, name.constData(), id);
     }
     long long id;
@@ -581,7 +586,7 @@ namespace jqt
   {
     if(!qApp) return false;
     return QMetaObject::invokeMethod(qApp, [job, delay] {
-      auto run{ [job] { guard([job] { call_var("run-job!", make_box(job)); }, "job"); } };
+      auto run{ [job] { guard([job] { call_var("run-job!", make_box(job)); }, "job", 0, "call"); } };
       if(delay > 0) QTimer::singleShot(delay, qApp, run); else run();
     }, Qt::QueuedConnection);
   }

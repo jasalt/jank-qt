@@ -173,7 +173,14 @@ inline void resize(long long id, int w, int h) { static_cast<QWidget*>(jqt::obje
                 (qt/on! button :clicked (fn [] (throw (ex-info "boom" {:demo true}))))
                 (cpp/jqt_test.click (cpp/cast cpp/long button))
                 (check "error isolation" "boom" (ffirst @errors))
-                (check "error context" [button :clicked] ((juxt :id :signal) (second (first @errors)))))
+                (check "error context" [button :clicked :handler]
+                       ((juxt :id :signal :phase) (second (first @errors))))
+                (reset! errors [])
+                (let [seen (atom [])]
+                  (qt/on! button :clicked :later (fn [] (swap! seen conj :later)))
+                  (cpp/jqt_test.click (cpp/cast cpp/long button))
+                  (check "later handlers run after a failing one" [[:later] 1] [@seen (count @errors)])
+                  (qt/off! button :clicked)))
            #(do (reset! qt/on-error (fn [_ _] (throw (ex-info "bad reporter" {}))))
                 (cpp/jqt_test.click (cpp/cast cpp/long button))
                 (check "on-error throwing is isolated" true (qt/running?))

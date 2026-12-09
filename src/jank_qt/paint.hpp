@@ -81,7 +81,7 @@ namespace jqt_paint
         auto const v{ jank::runtime::__rt_ctx->find_var("jank-qt.paint", "paint!") };
         if(!v.is_some()) throw std::runtime_error{ "paint: jank-qt.paint/paint! missing" };
         v->deref().call(jqt::make_box(id), jqt::make_box(width()), jqt::make_box(height()));
-      }, "paint", id);
+      }, "paint", id, "override");
     }
   };
 

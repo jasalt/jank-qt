@@ -80,11 +80,27 @@
    nil))
 
 ;; live-handlers: {id {method-index [[key f] ...]}} in connection order.
-;; A throwing handler is reported once through the error policy and skips the
-;; remaining handlers for that emission.
-(defn dispatch! [id method-index args]
+;; A throwing handler is reported through the error policy; the remaining
+;; handlers for that emission still run. Under {:on-error :quit} the first
+;; error stops the emission and is rethrown by run!.
+(declare callback-error!)
+
+(defn- report-handler-error! [e kind message signal id]
+  (when-not (callback-error! e kind message signal id "handler")
+    (throw e)))
+
+(defn dispatch! [id method-index args signal]
   (doseq [[_ f] (get-in @live-handlers [id method-index])]
-    (apply f args))
+    (try (apply f args)
+         (catch cpp/jank.runtime.object_ref e
+           (report-handler-error! e "value" (or (ex-message e) (pr-str e)) signal id))
+         (catch cpp/jqt.convert_error e
+           (report-handler-error! (ex-info (cpp/.what e) {:kind :convert}) "convert" (cpp/.what e) signal id))
+         (catch cpp/std.exception e
+           (report-handler-error! (ex-info (cpp/.what e) {:kind :exception}) "exception" (cpp/.what e) signal id))
+         (catch cpp/jank.error_ref _
+           (report-handler-error! (ex-info "jank-qt: jank runtime error in handler" {:kind :error})
+                                  "error" "jank runtime error" signal id))))
   nil)
 
 (defn- event-map [type-int flat]
@@ -110,13 +126,18 @@
   (swap! object-state dissoc id)
   nil)
 
-(defn callback-error! [value kind message ctx id]
+(defn callback-error!
+  "Report a callback error through @on-error. Returns false (the caller
+   rethrows) under {:on-error :quit}. Context: :kind, :phase (:handler,
+   :override or :call), and :id with :signal, or :context."
+  [value kind message ctx id phase]
   (if (= :quit @callback-mode)
-    nil
+    false
     (let [e (if (= "value" kind) value (ex-info message {:kind (keyword kind)}))
-          context (if (pos? id)
-                    {:kind (keyword kind) :id id :signal (keyword (c/kebab ctx))}
-                    {:kind (keyword kind) :context ctx})]
+          context (merge {:kind (keyword kind) :phase (keyword phase)}
+                         (if (pos? id)
+                           {:id id :signal (keyword (c/kebab ctx))}
+                           {:context ctx}))]
       (try (@on-error e context)
            (catch cpp/jank.runtime.object_ref bad
              (println (str "jank-qt: on-error itself threw: "
