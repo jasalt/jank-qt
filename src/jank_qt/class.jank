@@ -18,6 +18,7 @@
    A spec its backend can't build fails at expansion with an ex-info that
    names the backends that can (:supported-by)."
   (:require [clojure.string :as str]
+            [clojure.walk :as walk]
             [jank-qt.widget :as widget]))
 
 (def capabilities
@@ -126,12 +127,7 @@
     (fail! (str "backend " backend " needs (:require [" ns-sym "]) in this namespace")
            {:class cls :backend backend})))
 
-(defmacro defclass
-  "Define a Qt class from one spec; see the namespace doc. Expands to
-   defwidget (:generated), defqobject (:moc) or dynamic/define! (:runtime).
-   Evaluates to the class keyword for qt/make. Use as a top-level form."
-  [cls spec]
-  (check! cls spec)
+(defn- expand [cls spec]
   (let [c (name cls)]
     (case (:backend spec)
       :generated `(do (widget/defwidget ~cls ~(:extends spec) ~(get spec :overrides {}))
@@ -143,3 +139,31 @@
                    (if-let [on-change (:on-change spec)]
                      `(jank-qt.dynamic/define! ~c ~(runtime-spec spec) {:on-change ~on-change})
                      `(jank-qt.dynamic/define! ~c ~(runtime-spec spec)))))))
+
+(defn- literal-spec
+  "A spec expression evaluated at expansion time, with vars written back as
+   #' forms so the generated code refers to them. Other functions can't be
+   embedded in code, so they are rejected."
+  [cls form]
+  (let [v (eval form)]
+    (walk/postwalk
+      (fn [x]
+        (cond (var? x) (list 'var (symbol (subs (str x) 2)))
+              (fn? x) (fail! "a spec built from an expression needs vars (#'f) as handlers"
+                             {:class cls :spec form})
+              :else x))
+      v)))
+
+(defmacro defclass
+  "Define a Qt class from one spec; see the namespace doc. Expands to
+   defwidget (:generated), defqobject (:moc) or dynamic/define! (:runtime).
+   Evaluates to the class keyword for qt/make. Use as a top-level form.
+
+   spec may be an expression, evaluated when the form expands, so specs
+   compose: (defclass Pad (merge-with into common {:backend :moc ...})).
+   Its handlers must then be vars, and what it refers to must be defined
+   before this form."
+  [cls spec]
+  (let [spec (if (map? spec) spec (literal-spec cls spec))]
+    (check! cls spec)
+    (expand cls spec)))

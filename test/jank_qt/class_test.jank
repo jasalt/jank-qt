@@ -25,6 +25,19 @@
   {:backend :moc
    :properties [{:name "label" :type :string :default "x"}]})
 
+;; Composition: a shared spec merged into two classes.
+(def counting
+  {:properties [{:name "total" :type :int :default 0}]
+   :slots [{:name "bump" :params [:int] :handler #'bump!}]})
+
+(cls/defclass SpecMerged
+  (merge-with into counting
+              {:backend :moc
+               :signals [{:name "reset" :params []}]}))
+
+(cls/defclass SpecMergedWidget
+  (merge counting {:backend :moc :extends :QWidget :overrides {:size-hint #'hint}}))
+
 (defn- error-of [f]
   (try (f) nil (catch cpp/jank.runtime.object_ref e [(ex-message e) (ex-data e)])))
 
@@ -90,6 +103,13 @@
           (jank-qt.moc/emit! counter "pinged(QString)" "hi")
           (assert (= ["hi"] @pings))
           (assert (= "x" (qt/get plain :label)))
+          (let [merged (qt/make :SpecMerged {} w)
+                widget (qt/make :SpecMergedWidget {} w)]
+            (jank-qt.moc/invoke! merged :bump 2)
+            (jank-qt.moc/invoke! widget :bump 3)
+            (assert (= [2 3] [(qt/get merged :total) (qt/get widget :total)]))
+            (assert (contains? (:signals (qt/describe merged)) :reset))
+            (assert (= {:width 90 :height 30} (qt/get widget :size-hint))))
           (qt/destroy! w)
           (reset! passed true)
           (qt/stop!)))
