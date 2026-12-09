@@ -70,6 +70,14 @@ backed by jank handlers for a native `QAbstractListModel`. Add/remove rows,
 edit by double-clicking, and redefine handler vars in the REPL. This uses
 only public Qt APIs—no moc or private headers. See [the model guide](docs/qt-api/model.md).
 
+## Generated overrides
+
+`(jank-qt.widget/defwidget Pad :QWidget {:mouse-press-event #'press! :size-hint #'hint})`
+generates a native subclass whose virtual functions call jank vars, falling
+back to the base implementation when a handler is unbound, returns `:default`
+or throws. The paint widget and list model are built on it. See
+[the widget guide](docs/qt-api/widget.md).
+
 ## Native Qt API
 
 Methods that reflection can't reach, such as `QComboBox::addItem`, enums and

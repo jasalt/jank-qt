@@ -168,6 +168,11 @@ Staging rules (see [gotchas](jank-gotchas.md)):
 application code, beyond `native/with`.
 
 - **Signals:** `(qt/connect! c :QComboBox/current-index-changed f)`.
+  - **Done** as `jank-qt.native/defsignal` plus `connect!`/`disconnect!`
+    ([guide](qt-api/native.md#typed-signal-connections)). They live in
+    `jank-qt.native`, not `qt/` with `qt/off!`: each signal must be declared
+    with a top-level `defsignal`, because C++ is compiled per form.
+    Overloads are written `(defsignal QComboBox activated [int])`.
   - Kebab-case keywords map to C++ names, as in the rest of the API.
   - Overloaded signals take an explicit parameter list, e.g.
     `[:QComboBox/activated [:int]]`.
@@ -203,8 +208,8 @@ for a known set of virtual functions, replacing the hand-written paint and
 model wrappers.
 
 ```clojure
-(defwidget Canvas QWidget
-  {:paint-event       #'paint!         ; (fn [self painter event])
+(defwidget Canvas :QWidget
+  {:paint-event       #'paint!         ; (fn [id width height])
    :mouse-press-event #'press!
    :size-hint         #'size-hint})    ; returns {:width :height}
 ```
@@ -330,10 +335,10 @@ Implicit conversion is for ergonomics, not for inner loops.
 
 | Phase | Item | Status |
 |-------|------|--------|
-| 0 | Contracts ADR | not started; probes for 0.3 and 0.5 done |
-| 1 | Conversions and native resources | `QString` tested; E1 and E2 open |
-| 2 | Typed interop | public and private signal connect tested; generator not started |
-| 3a | Curated overrides | planned |
+| 0 | Contracts ADR | done ([ADR](adr/2026-12-09-jank-native-api-contracts.md)); error `:phase` done |
+| 1 | Conversions and native resources | value conversions done; E1 and E2 (native resources) open |
+| 2 | Typed interop | `batch!` and `defsignal`/`connect!` done; enums, methods and B2 open |
+| 3a | Curated overrides | done: [`defwidget`](qt-api/widget.md), paint and model migrated |
 | 3b | Unified class DSL | planned; E4 open |
 | 4 | Tasks | proposal in [threads](qt-api/threads.md) |
 | 5 | Declarative UI and conveniences | planned |

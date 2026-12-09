@@ -13,8 +13,8 @@ For where jank can go beyond PySide, see the
 | 2 | Event hooks via event filters | cheap | done (`on-event!`) |
 | 3 | QVariant / list / map / QObject* types | moderate | done |
 | 4 | Per-object jank state | cheap | done (`qt/state`) |
-| 5 | Model base classes (QAbstractListModel) | per-class native wrapper | initial list model done; [guide](qt-api/model.md) |
-| 6 | Widget base classes, paintEvent | per-class native wrapper | initial paint widget done; [guide](qt-api/paint.md) |
+| 5 | Model base classes (QAbstractListModel) | per-class native wrapper | list model on `defwidget`; [guide](qt-api/model.md) |
+| 6 | Widget base classes, paintEvent | per-class native wrapper | curated `defwidget` overrides; [guide](qt-api/widget.md) |
 | 7 | Threads / queued delivery | needs design | open |
 | 8 | QML registration | hard, separate track | open |
 | 9 | Runtime class inheritance | moderate | done (`:extends`, `:overrides`, `super`) |
@@ -38,6 +38,10 @@ virtuals are C++ vtable dispatch, not meta-object lookup.
   QEvent type with typed maps for mouse, wheel, key and resize events; `true`
   consumes. Works on all objects. Paint events can be observed but not drawn
   into (no QPainter access), so custom painting still needs item 6.
+- **Done (curated):** [`defwidget`](qt-api/widget.md) generates a subclass
+  of QWidget or QAbstractListModel overriding a curated set of virtuals
+  (events, size hints, paint, list-model methods). Paint and model are built
+  on it.
 - **Full solution:** one native trampoline class per supported base
   (QWidget, QAbstractListModel, QAbstractTableModel, …) forwarding a chosen
   virtual set to jank handlers. This is what PySide's Shiboken generates for

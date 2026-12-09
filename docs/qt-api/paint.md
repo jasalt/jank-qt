@@ -19,8 +19,8 @@ is harmless. All commands are validated before any painting starts; an
 invalid one throws `ex-info` whose data has `:index` and `:command`.
 `paint/validate` runs the same check outside a paint event.
 
-Validation and interpretation are jank (`jank-qt.paint`). The native
-paintEvent only owns the QPainter for the duration of drawing and exposes
+Validation and interpretation are jank (`jank-qt.paint`). The widget class
+is generated with [`defwidget`](widget.md); its paintEvent only owns the QPainter for the duration of drawing and exposes
 it to drawing primitives that throw outside a paint; no native painter
 pointer or jank object is retained across events. The callback lives
 in object state (`:paint-handler`, reserved) and is cleared on destruction.

@@ -57,6 +57,8 @@ the shortest overload: `:data-changed` supplies two indexes. Use the exact
 Qt signature when needing a different overload (not all Qt container types
 have kernel converters).
 
-This is a fixed list-model native base, not runtime inheritance. Table/tree
+The model class is generated with [`defwidget`](widget.md); use it
+directly for a list model with its own overrides. This is a list-model base
+only, not runtime inheritance. Table/tree
 models, fetchMore, drag/drop, sorting proxies, persistent-index APIs, and
 custom header data remain outside this first implementation.
