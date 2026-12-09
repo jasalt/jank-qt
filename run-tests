@@ -4,9 +4,17 @@
 set -uo pipefail
 cd "$(dirname "$0")"
 export QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-offscreen}
+# Each test binary gets JQT_TEST_TIMEOUT seconds (default 300) after its
+# build, so a hang fails the suite instead of blocking it.
 check() {
   local out
-  out=$(./run "$1" 2>&1) || { printf '%s\n' "$out"; echo "run-tests: $1 exited non-zero" >&2; exit 1; }
+  out=$(./run "$1" --build-only 2>&1) || { printf '%s\n' "$out"; echo "run-tests: $1 failed to build" >&2; exit 1; }
+  out=$(timeout "${JQT_TEST_TIMEOUT:-300}" "target/$1" 2>&1)
+  case $? in
+    0) ;;
+    124) printf '%s\n' "$out"; echo "run-tests: $1 timed out" >&2; exit 1 ;;
+    *) printf '%s\n' "$out"; echo "run-tests: $1 exited non-zero" >&2; exit 1 ;;
+  esac
   printf '%s\n' "$out"
   grep -qE "$2" <<<"$out" || { echo "run-tests: $1 did not report success" >&2; exit 1; }
 }
