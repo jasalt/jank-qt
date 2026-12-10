@@ -6,7 +6,10 @@
 
 (cpp/raw "#include <QAbstractButton>
 #include <QApplication>
+#include <QLineEdit>
 namespace jqt_ui_test {
+inline void type_at(long long id, int pos, char const *s) {
+  auto *e=qobject_cast<QLineEdit*>(jqt::object(id)); e->setCursorPosition(pos); e->insert(QString::fromUtf8(s)); }
 inline void click(long long id) { qobject_cast<QAbstractButton *>(jqt::object(id))->click(); }
 inline bool placed(long long p,long long c,int row,int col,int rs,int cs) {
   auto *g=qobject_cast<QGridLayout*>(jqt::widget(p)->layout()); int r,x,h,w;
@@ -144,6 +147,21 @@ inline int top_levels() {
     (ui/unmount! m)
     (qt/later! 0 (fn [] (check "unmount destroys" (not (qt/alive? btn))) (next)))))
 
+(defn- controlled-input-tests [next]
+  ;; The view writes typed text back; an equal write must leave the cursor
+  ;; and undo history alone.
+  (let [s (atom "abc")
+        m (ui/mount! nil (fn [] [:QLineEdit {:text @s :on {:text-edited #(reset! s %)}}]) {:watch [s]})
+        e (ui/root m)]
+    (cpp/jqt_ui_test.type_at e (cpp/cast cpp/int 1) "X")
+    (qt/later! 20
+      (fn []
+        (check "controlled text" (= "aXbc" @s (qt/get e :text)))
+        (check "controlled cursor kept" (= 2 (qt/get e :cursor-position)))
+        (check "controlled undo kept" (qt/get e :undo-available))
+        (ui/unmount! m)
+        (next)))))
+
 (defn- watch-tests [m next]
   (let [state-before (ui/stats m)]
     ;; Three changes in one turn: one render.
@@ -171,7 +189,9 @@ inline int top_levels() {
       (build-tests
         (fn []
           (let [m (mount-tests)]
-            (handler-tests (fn [] (watch-tests m (fn [] (qt/later! 10 qt/stop!)))))))))
+            (handler-tests
+              (fn [] (controlled-input-tests
+                       (fn [] (watch-tests m (fn [] (qt/later! 10 qt/stop!)))))))))))
     {:on-error :print})
   (if (seq @failures)
     (do (println "ui test failed:" (pr-str @failures)) (cpp/exit 1))

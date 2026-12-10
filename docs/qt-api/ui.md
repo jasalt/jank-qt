@@ -69,6 +69,9 @@ for that build is destroyed first.
   `(ui/unmount! m)` destroys the tree.
 - Matched widgets are kept. Only props whose *described* value changed are
   written, so typed text, selection, scroll and focus survive renders.
+  `qt/set!` also skips a write when Qt already holds an equal value, so a
+  controlled input (`:text @s` with `:text-edited #(reset! s %)`) keeps its
+  cursor and undo history.
 - Give list children a `:key`. Reordering then moves widgets instead of
   recreating them.
 - An omitted prop is left as it is; `nil` resets it to Qt's default.

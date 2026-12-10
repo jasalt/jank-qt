@@ -508,9 +508,14 @@ namespace jqt
     auto *o{ object(id) };
     auto const i{ o->metaObject()->indexOfProperty(name) };
     if(i < 0) return false;
+    auto const prop{ o->metaObject()->property(i) };
+    // An equal value is not written: setters such as QLineEdit::setText reset
+    // the cursor and undo history even when nothing changes, which breaks
+    // controlled inputs that write typed text back.
+    if(prop.isReadable() && prop.read(o) == v) return true;
     std::optional<QSignalBlocker> blocker;
     if(quiet) blocker.emplace(o);
-    return o->metaObject()->property(i).write(o, v);
+    return prop.write(o, v);
   }
   // Typed Qt value properties (geometry, QStringList, QUrl) through the shared
   // converters. Returns false on a bad value, like the other writers.
