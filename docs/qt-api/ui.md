@@ -30,7 +30,7 @@ function. The design and its rules are in the
 | `:id` | the object id is returned in `:ids` under this keyword |
 | `:key` | identity among siblings, for `mount!` |
 | `:layout` | `:vbox`, `:hbox`, `:grid`, or `[kind {:spacing n :margins n-or-[l t r b]}]` |
-| `:on` | `{signal handler}`, connected with `qt/on!` |
+| `:on` | `{signal handler}`, connected with `qt/on!`. A keyword picks the overload with the fewest arguments (`:clicked` gets none); a signature string picks one exactly (`"clicked(bool)"` gets the checked state) |
 | `:cell` | `[row col]` or `[row col rows cols]` in a parent grid |
 | `:stretch` | stretch factor in a parent box layout |
 

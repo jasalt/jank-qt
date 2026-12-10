@@ -13,7 +13,8 @@
    :id       keyword; the object id is returned under :ids
    :key      identity among siblings for mount! (see ui.md)
    :layout   :vbox :hbox :grid, or [:grid {:spacing n :margins [l t r b]}]
-   :on       {signal handler}: qt/on!
+   :on       {signal handler}: qt/on!; signal is a keyword or a signature
+             string such as \"clicked(bool)\"
    :cell     [row column] or [row column row-span column-span] in a grid
    :stretch  stretch factor in a parent box layout
    build is not reactive. mount! keeps a tree in sync with a view function,
@@ -38,8 +39,8 @@
   (let [[cls & more] node
         [props children] (if (map? (first more)) [(first more) (rest more)] [{} more])]
     (when-let [on (:on props)]
-      (when-not (and (map? on) (every? keyword? (keys on)) (every? ifn? (vals on)))
-        (fail! ":on must map signal keywords to functions" {:class cls :on on})))
+      (when-not (and (map? on) (every? #(or (keyword? %) (string? %)) (keys on)) (every? ifn? (vals on)))
+        (fail! ":on must map signal keywords or signatures to functions" {:class cls :on on})))
     (when-let [cell (:cell props)]
       (when-not (and (vector? cell) (contains? #{2 4} (count cell)) (every? integer? cell))
         (fail! ":cell must be [row column] or [row column row-span column-span]" {:class cls :cell cell})))

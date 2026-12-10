@@ -145,6 +145,11 @@ inline int top_levels() {
     (cpp/jqt_ui_test.click btn)
     (check "handler swapped, not stacked" (= [3] @seen))
     (ui/unmount! m)
+    (let [checked (atom [])
+          c (ui/mount! nil (fn [] [:QCheckBox {:on {"clicked(bool)" #(swap! checked conj %)}}]))]
+      (cpp/jqt_ui_test.click (ui/root c))
+      (check "signature handler gets its argument" (= [true] @checked))
+      (ui/unmount! c))
     (qt/later! 0 (fn [] (check "unmount destroys" (not (qt/alive? btn))) (next)))))
 
 (defn- controlled-input-tests [next]
