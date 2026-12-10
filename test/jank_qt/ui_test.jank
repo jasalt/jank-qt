@@ -183,16 +183,23 @@ inline int top_levels() {
               (ui/unmount! m)
               (next))))))))
 
+(defonce survivor (atom nil))
+
 (defn -main [& _]
   (qt/run!
     (fn []
       (build-tests
         (fn []
+          (reset! survivor (qt/make :QWidget {}))
+          (qt/show! @survivor)
           (let [m (mount-tests)]
             (handler-tests
               (fn [] (controlled-input-tests
                        (fn [] (watch-tests m (fn [] (qt/later! 10 qt/stop!)))))))))))
     {:on-error :print})
+  ;; After run! returns there is no loop to run a deferred delete.
+  (qt/destroy! @survivor)
+  (check "destroy! after run! deletes now" (not (qt/alive? @survivor)))
   (if (seq @failures)
     (do (println "ui test failed:" (pr-str @failures)) (cpp/exit 1))
     (println "declarative ui build and mount passed")))

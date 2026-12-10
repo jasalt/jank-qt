@@ -335,7 +335,14 @@
              (finally (when-not @complete? (cpp/jqt.destroy id))))))))
 
 (defn show! [id] (gui #(cpp/jqt.show id)) nil)
-(defn destroy! [id] (gui #(when (cpp/jqt.alive id) (cpp/jqt.destroy id))) nil)
+(defn destroy!
+  "Delete the object. Deletion is deferred to the event loop; with no loop
+   running (after run! returns) it happens now, so it never lands in exit()."
+  [id]
+  (gui #(when (cpp/jqt.alive id)
+          (cpp/jqt.destroy id)
+          (when-not @running (cpp/jqt.drain_deletes))))
+  nil)
 (defn alive? [id] (gui #(boolean (cpp/jqt.alive id))))
 (defn children [id] (gui #(vec (cpp/jqt.children id))))
 
