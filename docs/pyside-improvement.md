@@ -346,7 +346,7 @@ conversions can't add cost unnoticed:
 | B6 | `QString` and container conversion, implicit vs explicit |
 | B7 | Reconciling a 1k-node tree (phase 5) |
 
-`./run bench` runs B1–B6 (`./run bench B2 B5` for some). Baseline on the
+`./run bench` runs B1–B7 (`./run bench B2 B5` for some). Baseline on the
 development machine (offscreen Qt, AOT `-O2`), 2026-12-09:
 
 | Case | Per call |
