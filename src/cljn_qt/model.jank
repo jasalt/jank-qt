@@ -66,7 +66,7 @@
    (check-roles! roles)
    (qt/gui
      (fn []
-       (let [id (qt/make :JankListModel {} (or parent 0))
+       (let [id (qt/make :CljnListModel {} (or parent 0))
              complete? (atom false)]
          (try
            (qt/swap-state! id assoc :model-handlers
@@ -101,7 +101,7 @@
     (check-roles! custom)
     (into {} (map (fn [[k v]] [v k])) custom)))
 
-(widget/defwidget JankListModel :QAbstractListModel
+(widget/defwidget CljnListModel :QAbstractListModel
   {:row-count #'row-count
    :data #'model-data
    :set-data #'model-set-data

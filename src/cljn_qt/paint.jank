@@ -59,7 +59,7 @@
     (when f (draw! (validate (f id width height))))
     nil))
 
-(widget/defwidget JankPaintWidget :QWidget
+(widget/defwidget CljnPaintWidget :QWidget
   {:paint-event #'paint!})
 
 (defn make
@@ -71,7 +71,7 @@
   ([f props parent]
    (when-not (ifn? f) (throw (ex-info "paint: handler must be callable" {})))
    (qt/gui (fn []
-             (let [id (qt/make :JankPaintWidget props parent)
+             (let [id (qt/make :CljnPaintWidget props parent)
                    complete? (atom false)]
                (try
                  (qt/assoc-state! id :paint-handler f)

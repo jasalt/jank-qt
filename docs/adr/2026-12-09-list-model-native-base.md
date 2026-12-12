@@ -15,7 +15,7 @@ QAbstractListModel subclass. Forward rowCount, data, setData, flags and
 roleNames to jank dispatch functions. Keep per-instance handlers in object
 state, resolve vars at call time, and retain no jank references in Qt.
 
-Register a factory named JankListModel. Since the wrapper inherits its
+Register a factory named CljnListModel. Since the wrapper inherits its
 base meta-object without Q_OBJECT, the kernel remembers registered factory
 names for introspection. Add QListView to the built-in whitelist and
 QModelIndex snapshot conversion for inherited model/view signals.

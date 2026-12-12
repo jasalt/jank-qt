@@ -58,8 +58,8 @@ namespace jqt_paint
   inline void update(long long id)
   {
     auto *o{ jqt::object(id) };
-    if(o->property("_jqt_class").toString() != QStringLiteral("JankPaintWidget"))
-      throw std::runtime_error{ "paint: not a JankPaintWidget" };
+    if(o->property("_jqt_class").toString() != QStringLiteral("CljnPaintWidget"))
+      throw std::runtime_error{ "paint: not a CljnPaintWidget" };
     static_cast<QWidget *>(o)->update();
   }
 }
