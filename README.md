@@ -56,6 +56,9 @@ C++ toolchain and, for a Nix jank on a non-Nix host, `patchelf`.
 
 To use cljn-qt from your own project, see
 [using it as a library](docs/using-as-a-library.md).
+[jank-synth](https://github.com/jasalt/jank-synth), a live-coded synthesizer
+with a cljn-qt patch editor, is a complete example (`devenv.nix`,
+`scripts/env.sh`).
 
 ## Examples
 
