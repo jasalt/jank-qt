@@ -8,7 +8,8 @@ is declared with [`moc/raw`](qt-api/moc.md) directly in
 `examples/jank_qt/dbus_monitor.jank`; no generated header or separate moc
 build step is needed.
 
-Connect to its printed nREPL port and evaluate forms individually:
+With `./dev dbus-monitor` (JIT; the AOT binary from `./run` has no nREPL),
+connect to the printed nREPL port and evaluate forms individually:
 
 ```clojure
 (require '[jank-qt.dbus-monitor :as monitor])
