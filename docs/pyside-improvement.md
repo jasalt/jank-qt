@@ -301,7 +301,8 @@ Also done: [`jank-qt.ui`](qt-api/ui.md)
 grid cells, spans, spacing and margins as data. Order:
 
 1. **Data-driven construction, not reactive:**
-   `(qt/build [:QWidget {:layout :vbox} [:QLabel {:text "x"}]])` returns ids.
+   `(ui/build [:QWidget {:layout :vbox} [:QLabel {:id :l :text "x"}]])`
+   returns `{:root id :ids {:l id}}`.
    This is useful on its own and fixes the tree format.
 2. **Design ADR for reconciliation**, covering:
    - stable identity and `:key` reordering;
@@ -313,7 +314,7 @@ grid cells, spans, spacing and margins as data. Order:
    - disposing tasks and resources;
    - pure view functions vs effects;
    - incremental updates through `qt/batch!`.
-3. **`qt/mount!`** implementing that ADR.
+3. **`ui/mount!`** implementing that ADR.
 4. **Keywords instead of signature strings:** `(d/invoke! o :step)`,
    `(d/emit! o :done)`, `(d/super ::Child :step)`. This is unambiguous because
    overloads are banned. Strings stay accepted.
