@@ -49,16 +49,18 @@ virtuals are C++ vtable dispatch, not meta-object lookup.
 
 ## 2. Value types
 
-Only int, double, bool, QString. PySide passes QColor, QPoint, QDateTime,
-QByteArray, lists/dicts, enums/flags, QObject*, and arbitrary Python objects.
+PySide passes QColor, QPoint, QDateTime, QByteArray, lists/dicts,
+enums/flags, QObject*, and arbitrary Python objects. The runtime backend
+originally supported only int, double, bool and QString.
 
-- Feasible: QVariant (any convertible value), QVariantList/QVariantMap as jank
-  vectors/maps, QObject* as handles, plus existing kernel conversions.
 - **Done:** `:variant`, `:list`, `:map`, `:object` in the runtime backend,
   recursively converted; QObject* as handles, auto-nulled when the target dies.
   Native Qt signals/properties of these types convert too.
-- Still open: arbitrary jank values through signals (needs a wrapper metatype
-  and GC roots); map keys come back as strings.
+- **Done:** any other jank value (atoms, functions) passes through a
+  `:variant` as itself, GC-rooted while Qt holds it (`jqt::rooted_value`,
+  experiment E2). Qt can carry it but not interpret it.
+- Remaining difference: `:map` keys come back as strings. See the
+  [value types table](qt-api/dynamic.md#value-types).
 
 ## 3. Per-object jank state
 
