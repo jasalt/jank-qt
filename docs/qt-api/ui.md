@@ -44,7 +44,14 @@ for that build is destroyed first.
 ## `mount!`: keep a tree in sync
 
 ```clojure
-(defonce state (atom {:title "Todo" :items ["milk" "eggs"]}))
+(defonce state (atom {:title "Todo" :next-id 2
+                      :items [{:id 0 :text "milk"} {:id 1 :text "eggs"}]}))
+(defonce app (atom nil))
+
+(defn add-item! [text]
+  (swap! state (fn [{:keys [next-id] :as s}]
+                 (-> s (update :items conj {:id next-id :text text})
+                       (update :next-id inc)))))
 
 (defn view []
   (let [{:keys [title items]} @state]
@@ -52,12 +59,11 @@ for that build is destroyed first.
      [:QLineEdit {:id :input
                   :on {:return-pressed
                        #(let [input (:input (ui/ids @app))]
-                          (swap! state update :items conj (qt/get input :text))
+                          (add-item! (qt/get input :text))
                           (qt/set! input :text ""))}}]
-     (for [item items]
-       [:QLabel {:key item :text item}])]))
+     (for [{:keys [id text]} items]
+       [:QLabel {:key id :text text}])]))
 
-(defonce app (atom nil))
 (reset! app (ui/mount! nil view {:watch [state]}))
 (qt/show! (ui/root @app))
 ```
@@ -73,7 +79,8 @@ for that build is destroyed first.
   controlled input (`:text @s` with `:text-edited #(reset! s %)`) keeps its
   cursor and undo history.
 - Give list children a `:key`. Reordering then moves widgets instead of
-  recreating them.
+  recreating them. Keys must be unique among siblings (a duplicate throws), so
+  use a stable id rather than display text.
 - An omitted prop is left as it is; `nil` resets it to Qt's default.
 - `:on` handlers are replaced on each render, never stacked. Handlers added
   with `qt/on!` under your own keys are left alone.
