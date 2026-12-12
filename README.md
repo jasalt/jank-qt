@@ -52,6 +52,9 @@ running). `./run <example>` builds and runs an AOT binary, and `./run-tests`
 Without devenv, install jank, Qt 6 Widgets development files, `pkg-config`, a
 C++ toolchain and, for a Nix jank on a non-Nix host, `patchelf`.
 
+To use jank-qt from your own project, see
+[using it as a library](docs/using-as-a-library.md).
+
 ## Examples
 
 | `./dev …` | Shows |
