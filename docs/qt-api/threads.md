@@ -6,7 +6,7 @@ cljn-qt uses a **single-owner model**. The GUI thread owns every Qt object,
 every handler and all UI state (including atoms watched by `ui/mount!`). Other threads
 compute plain immutable values and hand results back with `later!` or `gui`.
 
-This follows Qt's rules and fits what jank supports today. The kernel needs no
+This follows Qt's rules and fits what ClojureNative supports today. The kernel needs no
 new threading machinery for it. [`cljn-qt.task`](#cljn-qttask) packages the
 pattern: background work whose callbacks run on the GUI thread.
 
@@ -39,8 +39,8 @@ References:
   `(later! f)` and `(later! delay-ms f)` queue `f` without waiting.
 - Signal handlers and `later!` jobs run synchronously on the GUI thread.
   Their errors go to `@on-error`.
-- Native callbacks hold only integer ids and look up jank functions in
-  `live-handlers` or `pending`. They never capture jank closures.
+- Native callbacks hold only integer ids and look up ClojureNative functions in
+  `live-handlers` or `pending`. They never capture ClojureNative closures.
 - Integer handles are only meaningful through the kernel. The kernel checks
   thread ownership for you, so a handle may be passed between threads.
   Qt object pointers must never leave the GUI thread.
@@ -54,7 +54,7 @@ Lifecycle rules (see [core](core.md#lifecycle-and-nrepl) for details):
 | No application exists | Runs inline |
 | Application exists but loop stopped | Throws `"cljn-qt: GUI event loop is stopped"` |
 
-## jank concurrency status
+## ClojureNative concurrency status
 
 Measured on 2026-12-08 against the live `dev dbus-monitor` nREPL (JIT):
 
@@ -67,7 +67,7 @@ Measured on 2026-12-08 against the live `dev dbus-monitor` nREPL (JIT):
 | `future-cancel` | No effect; `future-cancelled?` stays `false` |
 | `agent`, `send`, `send-off` | Throw `"TODO: port agent"` |
 | `pmap`, `pcalls`, `pvalues` | Throw `"TODO: port pmap"` |
-| Integer arithmetic | Wraps silently: `(+ 2147483647 1)` returns `-2147483648` ([jank#1208](https://github.com/jank-lang/jank/issues/1208)) |
+| Integer arithmetic | Wraps silently: `(+ 2147483647 1)` returns `-2147483648` ([ClojureNative#1208](https://github.com/clojurenative/clojurenative/issues/1208)) |
 
 Consequences:
 
@@ -76,7 +76,7 @@ Consequences:
   instead.
 - Build parallel maps from plain `future`s.
 - Check numeric results of parallel work for overflow. This is upstream
-  [jank#1208](https://github.com/jank-lang/jank/issues/1208) (open). Values
+  [ClojureNative#1208](https://github.com/clojurenative/clojurenative/issues/1208) (open). Values
   that fit in 32 bits are stored as `small_integer` (`i32`), and `+`/`*` on
   two of them compute in `i32`. Larger literals are 64-bit and wrap at the
   64-bit limit instead of throwing. `+'` promotes correctly:
@@ -126,24 +126,24 @@ Pattern available today:
 ### Why QtConcurrent is C++-only for now
 
 `Qt6Concurrent` is installed and suitable for pure C++ work, such as image
-scaling or parsing inside native helpers. Running **jank functions** on Qt
+scaling or parsing inside native helpers. Running **ClojureNative functions** on Qt
 pool threads is not recommended yet:
 
-- **Garbage collector (unverified).** jank uses the Boehm GC. jank's own
+- **Garbage collector (unverified).** ClojureNative uses the Boehm GC. ClojureNative's own
   `future` keeps its function and bindings on the GC-managed future object
   because `std::thread` storage is not scanned. Whether Qt-created threads
   are registered with the collector has not been tested. If they are not,
-  jank values used there could be collected while still in use.
-- **Conversion cost.** jank values would be copied into Qt containers and
+  ClojureNative values used there could be collected while still in use.
+- **Conversion cost.** ClojureNative values would be copied into Qt containers and
   back.
 
-Before allowing this, test it in a **throwaway process**: run jank code on
+Before allowing this, test it in a **throwaway process**: run ClojureNative code on
 `QThreadPool::globalInstance()` threads while forcing heavy allocation and
 GC. Never run this test in a live application.
 
 ## `cljn-qt.task`
 
-`(require '[cljn-qt.task :as task])`. Plain jank on top of `future` and
+`(require '[cljn-qt.task :as task])`. Plain ClojureNative on top of `future` and
 `later!`; no kernel changes.
 
 ### `start!`: background work, results on the GUI thread
@@ -250,11 +250,11 @@ graph on the GUI thread:
 
 ## Future work
 
-- **jank improvements:** timed `deref`, working `future-cancel`, agents,
+- **ClojureNative improvements:** timed `deref`, working `future-cancel`, agents,
   `pmap`, and overflow-safe integer arithmetic
-  ([jank#1208](https://github.com/jank-lang/jank/issues/1208)).
-- **GC check:** a throwaway-process test for jank code on `QThreadPool`
+  ([ClojureNative#1208](https://github.com/clojurenative/clojurenative/issues/1208)).
+- **GC check:** a throwaway-process test for ClojureNative code on `QThreadPool`
   threads.
 - **Native workers:** if needed, a `moc/raw` worker that emits Qt signals from
   a C++ `QThread::run()` loop (signal emission is thread-safe). Its data would
-  be delivered to jank through queued connections and `dispatch!`.
+  be delivered to ClojureNative through queued connections and `dispatch!`.

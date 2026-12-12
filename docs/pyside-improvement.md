@@ -1,8 +1,8 @@
-# Beyond PySide: a jank-native API plan
+# Beyond PySide: a ClojureNative-native API plan
 
 [PySide parity](pyside-parity.md) asks what Python can do that we can't. This
 plan asks the reverse: which PySide habits exist only because Python can't
-compile C++, and what jank's [C++ interop](https://book.jank-lang.org/cpp-interop/index.html)
+compile C++, and what ClojureNative's [C++ interop](https://book.jank-lang.org/cpp-interop/index.html)
 allows instead.
 
 The aim is not one API that hides whether code is reflective or native. It is
@@ -25,7 +25,7 @@ PySide-style backend inherits those costs:
 - **String signatures** (`d/invoke! o "step()"`, `d/emit!`, `d/super`): a typo
   fails at runtime. *Now keywords:* `(d/invoke! o :step)`; strings remain for
   overloaded native methods.
-- **Private headers:** `dynamic.hpp` needs `QMetaObjectBuilder`. jank can
+- **Private headers:** `dynamic.hpp` needs `QMetaObjectBuilder`. ClojureNative can
   compile real classes instead, and `moc/raw` already runs moc while macros
   expand, in both JIT and AOT. The runtime builder is still needed in one case:
   defining classes from runtime data, including in AOT binaries.
@@ -70,7 +70,7 @@ Today the same Qt type comes back in different shapes:
 | QObject references | Checked integer ids | Weak; invalid after destruction (`QPointer`) |
 | Borrowed native pointers | Typed pointer inside `native/with`, paint, overrides | Only for the dynamic extent of the call; must not escape |
 | Native resources (`QImage`, `QByteArray`) | Owned opaque handle | Freed by a GC finalizer or `release!` (E1). GUI-thread types (`QPixmap`, `QIcon`) excluded: finalizers run on any thread |
-| Arbitrary jank values in `QVariant` | GC-rooted wrapper, opaque to Qt | Alive while Qt holds a copy (E2) |
+| Arbitrary ClojureNative values in `QVariant` | GC-rooted wrapper, opaque to Qt | Alive while Qt holds a copy (E2) |
 
 Rules:
 - Never convert `QByteArray` to a string implicitly; arbitrary bytes don't
@@ -97,7 +97,7 @@ Users can currently meet `jank.runtime.object_ref` (ex-info),
   phase 3).
 - **Verified:** a throwing `convert<T>::from_object` surfaces as a catchable
   `std::exception`, so conversion failures can be translated.
-- **Verified hazard:** a string *literal* bypasses jank's conversion traits.
+- **Verified hazard:** a string *literal* bypasses ClojureNative's conversion traits.
   `(cpp/lighter "nope")` used `QColor(const char *)` and quietly produced
   `#000000`, while the same value computed at runtime threw. Phase 1 must
   either route literals through the trait, for example with
@@ -125,7 +125,7 @@ GUI thread never waits on a worker.
 | Redefining a native class in place | no: new class name | no | – |
 | Redefining a handler var | yes | only with `--runtime dynamic` (the static runtime has no `eval`) | – |
 
-Staging rules (see [gotchas](jank-gotchas.md)):
+Staging rules (see [gotchas](clojurenative-gotchas.md)):
 - A macro cannot both declare C++ and reference it in the same expansion.
 - `cpp/raw` affects one global C++ environment.
 - **Verified:** evaluating `defnative` or an identical `cpp/raw` struct twice
@@ -153,7 +153,7 @@ Staging rules (see [gotchas](jank-gotchas.md)):
 - Keep the explicit escapes (`cpp/jqt.qstr`, `cpp/jqt.str`) for code that wants
   no hidden conversion.
 - **Tested:** with `convert<QString>`, `(cpp/greet (str "λ"))` returned the
-  jank string `"hi λ"`. The method must be called on a typed pointer:
+  ClojureNative string `"hi λ"`. The method must be called on a typed pointer:
   `(.addItem c s)` failed on an untyped `object_ref`, but works inside
   `native/with`.
 - **Done when:**
@@ -199,7 +199,7 @@ application code, beyond `native/with`.
 - **Enums and flags:** keyword and keyword-set conversion for enum and
   `QFlags<T>` parameters (phase 1 traits).
   - **Done:** `QFlags` of registered flags convert generically; enums need a
-    full specialization each (a partial one is ambiguous with jank's integer
+    full specialization each (a partial one is ambiguous with ClojureNative's integer
     conversion of all enums), so `native/defenum` declares one and common
     `Qt::` enums are predeclared.
 - **Batching:** `(qt/batch! [[:set! id {...}] [:make ...] ...])` applies many
@@ -244,7 +244,7 @@ Constraints:
   the class compiles.
 - Generated overrides without `Q_OBJECT` cannot add signals, slots or
   properties. That needs 3b.
-- `QThread::run` is out of scope. Running jank on Qt-created threads has
+- `QThread::run` is out of scope. Running ClojureNative on Qt-created threads has
   unverified Boehm GC behaviour (see [threads](qt-api/threads.md)) and
   conflicts with the single-owner model.
 
@@ -327,7 +327,7 @@ grid cells, spans, spacing and margins as data. Order:
 | Id | Question | Blocks |
 |----|----------|--------|
 | E1 | Can an opaque box own a native resource (`QImage *`) and free it when GC'd? **Yes:** `GC_register_finalizer_no_order` on the box frees it (999 of 1000 dropped images freed after forced collections; the reachable one survived). Implemented as [`cljn-qt.resource`](qt-api/resource.md), with `release!` for early freeing. | 0.2, phase 1 resources |
-| E2 | Can a jank value stored in a `QVariant` stay GC-rooted while only Qt holds it (models, `setProperty`)? **Yes, with a root:** a plain `object_ref` in a QVariant was collected (200 of 200 freed under forced collections), because Boehm doesn't scan Qt's heap. Storing it in a `GC_malloc_uncollectable` cell shared by QVariant copies kept all 200, and freed them once Qt dropped the variants. Implemented as `jqt::rooted_value`. | parity item 3, phase 1 |
+| E2 | Can a ClojureNative value stored in a `QVariant` stay GC-rooted while only Qt holds it (models, `setProperty`)? **Yes, with a root:** a plain `object_ref` in a QVariant was collected (200 of 200 freed under forced collections), because Boehm doesn't scan Qt's heap. Storing it in a `GC_malloc_uncollectable` cell shared by QVariant copies kept all 200, and freed them once Qt dropped the variants. Implemented as `jqt::rooted_value`. | parity item 3, phase 1 |
 | E3 | Does repeated `defnative`/`defwidget` evaluation through nREPL `require :reload` work? **Now yes:** `defenum`, `defsignal` and `defctor` already reloaded. `defnative` and `defwidget` failed with C++ redefinition errors; they now use include guards. Reloading `defwidget` with the same shape replaces handlers; a changed base or override set throws a clear ex-info, because C++ classes can't change in a running process. | 0.5, phase 3 |
 | E4 | Can a moc-backed class derive from `QWidget` and override virtuals in the same macro expansion, in JIT and AOT? **Yes**, in both: moc accepts a `QWidget` base with `defwidget`'s override members (kept out of moc's view with `Q_MOC_RUN`). `defqobject` now takes `(extends …)` and `(override …)`. | 3b `:moc` |
 
@@ -357,7 +357,7 @@ development machine (offscreen Qt, AOT `-O2`), 2026-12-09:
 | B2 the same from a worker thread | 107 ms vs 3.0 ms |
 | B3 signal to `qt/on!` vs typed `connect!` | 0.9 µs vs 1.2 µs |
 | B4 `data` for 10k rows | 55 ms |
-| B5 10k polylines: jank paint vs the same in C++ | 490 ms vs 430 ms (validation 16 ms) |
+| B5 10k polylines: ClojureNative paint vs the same in C++ | 490 ms vs 430 ms (validation 16 ms) |
 | B6 2000-char string, implicit vs explicit | 4.2 µs vs 4.5 µs |
 | B6 1000-string vector | 190 µs |
 | B7 `mount!` 1k nodes (100 rows of 9 labels) | 50–100 ms (`build`: 35–70 ms) |
@@ -371,7 +371,7 @@ Readings:
   is no round trip to save.
 - Typed signals are not faster than `qt/on!`; their value is compile-time
   checking.
-- Paint time is dominated by Qt's antialiased raster drawing; jank adds ~12%.
+- Paint time is dominated by Qt's antialiased raster drawing; ClojureNative adds ~12%.
 - Implicit conversion costs the same as the explicit escapes.
 - A 1k-node re-render costs 5–9 ms (ranges span runs on a noisy machine),
   about half of it in building and parsing the description. Matched nodes are still visited: equal props skip writes, and
@@ -383,18 +383,18 @@ Implicit conversion is for ergonomics, not for inner loops.
 
 ## Out of scope
 
-- Generated jank wrappers for all of Qt (PySide's bindings). Phases 1–3 make
+- Generated ClojureNative wrappers for all of Qt (PySide's bindings). Phases 1–3 make
   direct interop pleasant enough.
 - QML registration ([parity gap 8](pyside-parity.md)), a separate track.
-- Running jank on Qt-owned threads (`QThread::run`, `QtConcurrent`) until the
+- Running ClojureNative on Qt-owned threads (`QThread::run`, `QtConcurrent`) until the
   threads guide's GC check passes.
 
 ## Status
 
 | Phase | Item | Status |
 |-------|------|--------|
-| 0 | Contracts ADR | done ([ADR](adr/2026-12-09-jank-native-api-contracts.md)); error `:phase` done |
-| 1 | Conversions and native resources | done: values, [resources](qt-api/resource.md) (E1), jank values in `QVariant` (E2) |
+| 0 | Contracts ADR | done ([ADR](adr/2026-12-09-native-api-contracts.md)); error `:phase` done |
+| 1 | Conversions and native resources | done: values, [resources](qt-api/resource.md) (E1), ClojureNative values in `QVariant` (E2) |
 | 2 | Typed interop | done; B1–B7 baselines recorded |
 | 3a | Curated overrides | done: [`defwidget`](qt-api/widget.md), paint and model migrated |
 | 3b | Unified class DSL | done: [`defclass`](qt-api/class.md) over `:generated`, `:moc` and `:runtime` |

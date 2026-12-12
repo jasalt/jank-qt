@@ -34,14 +34,14 @@ ClojureNative keeps supporting during its
 Requires Linux x86-64 (tested on Fedora 44, Qt 6.11.2). The recommended setup
 uses [devenv](https://devenv.sh) with a
 [ClojureNative](https://github.com/clojurenative/clojurenative) checkout next
-to this one (`../clojurenative`). It provides jank, Qt 6, a C++ toolchain and
+to this one (`../clojurenative`). It provides ClojureNative, Qt 6, a C++ toolchain and
 `pkg-config` from one pinned nixpkgs revision.
 
 ```sh
 git clone --recurse-submodules https://github.com/clojurenative/clojurenative.git
 git clone https://github.com/jasalt/cljn-qt.git
 cd cljn-qt
-devenv shell -- dev        # first run builds jank
+devenv shell -- dev        # first run builds ClojureNative
 ```
 
 `./dev [example]` runs an example in JIT mode with nREPL (default: `counter`).
@@ -51,8 +51,8 @@ evaluate its forms in order (skip `qt/start!` when the app is already
 running). `./run <example>` builds and runs an AOT binary, and `./run-tests`
 (or `devenv shell -- test`) runs the headless test suite.
 
-Without devenv, install jank, Qt 6 Widgets development files, `pkg-config`, a
-C++ toolchain and, for a Nix jank on a non-Nix host, `patchelf`.
+Without devenv, install ClojureNative, Qt 6 Widgets development files, `pkg-config`, a
+C++ toolchain and, for a Nix ClojureNative on a non-Nix host, `patchelf`.
 
 To use cljn-qt from your own project, see
 [using it as a library](docs/using-as-a-library.md).
@@ -65,7 +65,7 @@ with a cljn-qt patch editor, is a complete example (`devenv.nix`,
 | `./dev …` | Shows |
 |---|---|
 | `counter` | The minimal app ([source](examples/cljn_qt/counter.jank)) |
-| `model-demo` | Editable `QListView` backed by a jank list model |
+| `model-demo` | Editable `QListView` backed by a ClojureNative list model |
 | `qobject-demo`, `qobject-events` | QObject classes with properties, signals and slots via `defqobject` |
 | `moc-demo` | The same through raw C++ and moc, run during macro expansion |
 | `dynamic-demo` | Runtime-defined classes without moc (needs Qt private headers) |
@@ -88,7 +88,7 @@ API guides in [`docs/qt-api`](docs/qt-api):
 
 Background:
 
-- [jank gotchas](docs/jank-gotchas.md) and [jank issues](docs/jank-issues.md): read before writing jank code against this library
+- [ClojureNative gotchas](docs/clojurenative-gotchas.md) and [ClojureNative issues](docs/clojurenative-issues.md): read before writing ClojureNative code against this library
 - [PySide parity](docs/pyside-parity.md) and [beyond PySide](docs/pyside-improvement.md) (design plan, benchmarks)
 - [Design decisions](docs/adr) and [Qt signals vs reactive signals](docs/concepts/qt-signals-vs-datastar.md)
 

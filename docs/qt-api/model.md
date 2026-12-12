@@ -1,7 +1,7 @@
 # List models
 
 `cljn-qt.model` implements the virtual methods of a native `QAbstractListModel`
-in jank. It uses public Qt APIs: no moc, private headers, or dynamic metadata.
+in ClojureNative. It uses public Qt APIs: no moc, private headers, or dynamic metadata.
 Run `./dev model-demo` (REPL) or `./run model-demo` (AOT).
 
 ```clojure
@@ -23,8 +23,8 @@ Handlers receive the model handle. Indexes are **snapshots** `{:row :column
 Standard roles are keywords (`:display`, `:edit`, `:tool-tip`, etc.). Custom
 roles are integers >=256, declared as `:roles {256 "priority"}`. Data uses
 kernel QVariant conversion. Arbitrary Qt decoration/font/brush types aren't
-supported by that converter yet. Other jank values (records, functions,
-atoms) pass through a custom role unchanged, for jank code reading the
+supported by that converter yet. Other ClojureNative values (records, functions,
+atoms) pass through a custom role unchanged, for ClojureNative code reading the
 model; Qt's views can't display them.
 
 Optional `:set-data` takes `[id index role value]` and returns truthy on

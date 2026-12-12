@@ -19,7 +19,7 @@ values, replaceable handlers and synchronous GUI-thread calls.
 - Objects: `make`, `add!`, `show!`, `destroy!`, `alive?`, `info`, `tree`, `find`, `children`.
 - Properties: `get`, `set!`, `set-quiet!`, `props`, `describe`.
 - Events: `(on-event! id :mouse-button-press f)` handles any QEvent type (kebab-case name) on any object through an event filter, before the object sees it. `f` gets a map (`:type`, plus `:x :y :button :modifiers` for mouse, `:key :text :auto-repeat :modifiers` for keys, `:width :height` for resize, `:delta-x :delta-y` for wheel); returning exactly `true` consumes the event. `off-event!` removes it. This replaces common PySide `mousePressEvent`/`keyPressEvent`/`closeEvent` overrides. To draw, use [`cljn-qt.paint`](paint.md); for other virtual overrides, [`defwidget`](widget.md).
-- Object state: `(qt/assoc-state! id :k v)`, `(qt/swap-state! id f & args)`, `(qt/state id)` / `(qt/state id :k)` attach arbitrary jank data to any live object (like PySide's `self.attr`). Nothing is stored in Qt; state is dropped when the object is destroyed, and reading a dead object's state throws.
+- Object state: `(qt/assoc-state! id :k v)`, `(qt/swap-state! id f & args)`, `(qt/state id)` / `(qt/state id :k)` attach arbitrary ClojureNative data to any live object (like PySide's `self.attr`). Nothing is stored in Qt; state is dropped when the object is destroyed, and reading a dead object's state throws.
 - Signals: `on!`, `off!`, `handlers`. `(on! id signal f)` replaces the signal's default handler; `(on! id signal key f)` adds a handler under `key` alongside others, and `(off! id signal key)` removes just that one. Handlers run in connection order; a throwing handler is reported and the rest still run. `handlers` returns keyword keys for default (fewest-argument) overloads and exact signature strings for other overloads, so none are hidden. These keys can be passed directly to `off!`.
 - Scheduling: `later!`, `gui`, `*gui-timeout-ms*`, `on-error`.
 - Batching: `(qt/batch! [[:set! a {:text "x"}] [:show! w]])` runs several `set!`, `set-quiet!`, `show!`, `destroy!`, `add!` and `assoc-state!` operations in one GUI-thread call. Ops are checked first, then run in order; a failure throws with `:index` and `:op`.
@@ -32,7 +32,7 @@ A keyword signal selects the overload with fewest arguments, so `:clicked` selec
 
 ## Names and values
 
-| Qt | jank |
+| Qt | ClojureNative |
 |---|---|
 | `windowTitle`, `valueChanged` | `:window-title`, `:value-changed` |
 | `Qt::Horizontal` | `:horizontal` |
@@ -62,7 +62,7 @@ Callback exceptions go to `(@on-error e ctx)` and do not terminate the app by de
 - `start!` runs Qt on a `future` (Linux REPL mode) and requires a fresh process; it cannot be restarted after stopping. Use `run!` on the main thread for portable applications.
 - `run!` may be called again only on the original application thread. After the loop stops, calls from other threads fail rather than touching Qt objects on the wrong thread.
 - Only one `QApplication` and one active event loop are supported.
-- AOT nREPL is not available in the tested jank runtime, so standalone `{:nrepl? true}` is a no-op unless `qt/nrepl-start` has been set. `./dev` runs in JIT mode and installs the nREPL starter.
+- AOT nREPL is not available in the tested ClojureNative runtime, so standalone `{:nrepl? true}` is a no-op unless `qt/nrepl-start` has been set. `./dev` runs in JIT mode and installs the nREPL starter.
 
 ## Limits
 
@@ -73,5 +73,5 @@ The class whitelist is the `JQT_CLASSES` X-macro in `src/cljn_qt/kernel.hpp`; ad
 Tested on Linux x86-64, Fedora 44, Qt 6.11.2, with `QT_QPA_PLATFORM=offscreen`:
 
 - **S1:** `start!` created the application and event loop on a `future`; a label was created, shown offscreen, read and written.
-- **S2:** AOT nREPL failed to link because the jank static runtime lacks native server/JIT symbols. `./dev` therefore uses `run-main` JIT mode; AOT applications and tests do not link nREPL.
+- **S2:** AOT nREPL failed to link because the ClojureNative static runtime lacks native server/JIT symbols. `./dev` therefore uses `run-main` JIT mode; AOT applications and tests do not link nREPL.
 - **S3:** 1,000 cross-thread queued property writes/reads completed (`start-test`). The smoke suite separately verifies a short-timeout error while the GUI thread sleeps.

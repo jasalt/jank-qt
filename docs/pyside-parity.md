@@ -4,7 +4,7 @@ Status of `cljn-qt.dynamic` (see [guide](qt-api/dynamic.md),
 [ADR](adr/2026-12-09-runtime-metaobject-prototype.md)) against typical
 PySide application patterns. Ordered by how often a gap blocks real apps.
 
-For where jank can go beyond PySide, see the
+For where ClojureNative can go beyond PySide, see the
 [improvement plan](pyside-improvement.md).
 
 | # | Gap | Feasibility | Status |
@@ -12,7 +12,7 @@ For where jank can go beyond PySide, see the
 | 1 | Multiple handlers per signal | cheap | done (keyed handlers) |
 | 2 | Event hooks via event filters | cheap | done (`on-event!`) |
 | 3 | QVariant / list / map / QObject* types | moderate | done |
-| 4 | Per-object jank state | cheap | done (`qt/state`) |
+| 4 | Per-object ClojureNative state | cheap | done (`qt/state`) |
 | 5 | Model base classes (QAbstractListModel) | per-class native wrapper | list model on `defwidget`; [guide](qt-api/model.md) |
 | 6 | Widget base classes, paintEvent | per-class native wrapper | curated `defwidget` overrides; [guide](qt-api/widget.md) |
 | 7 | Threads / queued delivery | needs design | background work done ([`cljn-qt.task`](qt-api/threads.md#cljn-qttask)); runtime classes across threads open |
@@ -44,7 +44,7 @@ virtuals are C++ vtable dispatch, not meta-object lookup.
   on it.
 - **Full solution:** one native trampoline class per supported base
   (QWidget, QAbstractListModel, QAbstractTableModel, …) forwarding a chosen
-  virtual set to jank handlers. This is what PySide's Shiboken generates for
+  virtual set to ClojureNative handlers. This is what PySide's Shiboken generates for
   every class.
 
 ## 2. Value types
@@ -56,17 +56,17 @@ originally supported only int, double, bool and QString.
 - **Done:** `:variant`, `:list`, `:map`, `:object` in the runtime backend,
   recursively converted; QObject* as handles, auto-nulled when the target dies.
   Native Qt signals/properties of these types convert too.
-- **Done:** any other jank value (atoms, functions) passes through a
+- **Done:** any other ClojureNative value (atoms, functions) passes through a
   `:variant` as itself, GC-rooted while Qt holds it (`jqt::rooted_value`,
   experiment E2). Qt can carry it but not interpret it.
 - Remaining difference: `:map` keys come back as strings. See the
   [value types table](qt-api/dynamic.md#value-types).
 
-## 3. Per-object jank state
+## 3. Per-object ClojureNative state
 
 `self.foo = anything` is natural in Python. **Done:** `qt/state`,
-`qt/assoc-state!` and `qt/swap-state!` attach any jank value to any live
-object. State lives in a jank atom keyed by handle (Qt holds no jank
+`qt/assoc-state!` and `qt/swap-state!` attach any ClojureNative value to any live
+object. State lives in a ClojureNative atom keyed by handle (Qt holds no ClojureNative
 references) and is dropped by the existing destruction hook. Use properties
 when the value must be visible to Qt (bindings, NOTIFY, introspection).
 
@@ -110,8 +110,8 @@ PySide exposes the entire API. Reflection reaches only properties, signals and
 invokables (QPainter, `QLayout::addWidget`, … are not reachable). **Done:**
 `cljn-qt.native/with` binds an object id to a checked, typed C++ pointer for
 one body, on the GUI thread. The body then calls any public method through
-jank's `cpp/` interop. `defnative` adds classes beyond the built-in set. Still
-missing: per-class jank wrappers, which PySide's generated bindings provide.
+ClojureNative's `cpp/` interop. `defnative` adds classes beyond the built-in set. Still
+missing: per-class ClojureNative wrappers, which PySide's generated bindings provide.
 Painting has its own scoped API ([paint](qt-api/paint.md)).
 
 ## 9. Packaging
@@ -138,4 +138,4 @@ the widget to an image and checks pixels.
 ## Remaining
 
 Items 1–6 and 9–10 are done. Open: runtime classes across threads (7), QML
-(8), table/tree model bases and per-class jank wrappers for non-slot API.
+(8), table/tree model bases and per-class ClojureNative wrappers for non-slot API.

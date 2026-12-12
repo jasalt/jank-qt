@@ -61,11 +61,11 @@ the class keyword for `qt/make`.
   native classes. Writing an equal value does not emit NOTIFY.
 - NOTIFY defaults to `<name>Changed(<type>)`. `:notify` may name an explicit
   signal that takes either no arguments or exactly the property type.
-- Values are converted by Qt; `qt/set!` rejects wrong jank types.
+- Values are converted by Qt; `qt/set!` rejects wrong ClojureNative types.
 - Not bindable (`QProperty`) and no custom getter/setter hooks; observe changes
   through NOTIFY.
 
-Free-form jank data that Qt never needs to see belongs in object state
+Free-form ClojureNative data that Qt never needs to see belongs in object state
 (`qt/swap-state!`, `qt/state`) rather than a `:variant` property.
 
 ### Slots and methods
@@ -136,24 +136,24 @@ properties, signals, slots and methods work on subclass instances. That covers
 
 ## Value types
 
-| Type | Qt type | jank value |
+| Type | Qt type | ClojureNative value |
 |------|---------|------------|
 | `:int` `:double` `:bool` `:string` | int, double, bool, QString | number, boolean, string |
-| `:variant` | QVariant | nil, boolean, number, string, keyword (as string), vector, map; any other jank value as itself |
+| `:variant` | QVariant | nil, boolean, number, string, keyword (as string), vector, map; any other ClojureNative value as itself |
 | `:list` | QVariantList | vector/list/set in, vector out |
 | `:map` | QVariantMap | map in; out with **string keys** (`{:a 1}` reads back as `{"a" 1}`) |
 | `:object` | QObject* | object handle or nil |
 
 Conversion is recursive. Keywords become strings because Qt has no keyword
-type. Atoms, functions and other jank values Qt can't represent are stored as
-the jank value itself: Qt can't read them, but jank gets the identical value
+type. Atoms, functions and other ClojureNative values Qt can't represent are stored as
+the ClojureNative value itself: Qt can't read them, but ClojureNative gets the identical value
 back, and it stays alive while Qt holds it. `:object` properties default to nil, never own their target, and
 reset to nil (with NOTIFY) when the target is destroyed. Passing a handle to a
 destroyed object throws.
 
 The same conversions apply to native Qt signals and properties: QVariant,
 QVariantList, QStringList, QVariantMap and QObject*-typed values now arrive as
-jank values/handles (previously strings or nil) and such properties are
+ClojureNative values/handles (previously strings or nil) and such properties are
 writable through `qt/set!`.
 
 ## Supported surface and limits
@@ -164,14 +164,14 @@ writable through `qt/set!`.
 - Exact native signatures for `invoke!` and `emit!`; synchronous through the
   GUI-thread gateway.
 - The root is always QObject (no widget bases); runtime classes can extend
-  runtime classes. No QML registration, no enums. Arbitrary jank values (atoms,
-  functions) are opaque to Qt: only jank code can use them.
+  runtime classes. No QML registration, no enums. Arbitrary ClojureNative values (atoms,
+  functions) are opaque to Qt: only ClojureNative code can use them.
 - Runtime classes are not registered with `QMetaType`, so they cannot be used
   as argument types or in queued connections across threads by pointer.
 
 The native instance follows moc's `qt_metacall` chaining contract and emits
 through `QMetaObject::activate`. Metadata is shared by instances using native
-shared ownership; no jank objects are stored in the Qt heap. This is a
+shared ownership; no ClojureNative objects are stored in the Qt heap. This is a
 PySide-style runtime metadata experiment, not a dependency on PySide.
 
 See the [ADR](../adr/2026-12-09-runtime-metaobject-prototype.md).

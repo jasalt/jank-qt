@@ -152,7 +152,7 @@ from public-header helpers instead of subclasses:
 | Mouse, key, resize, close events | `qt/on-event!` |
 | Custom drawing | [`paint/make`](paint.md) |
 | List model | [`model/make`](model.md) |
-| Per-object jank data | `qt/state`, `qt/swap-state!` |
+| Per-object ClojureNative data | `qt/state`, `qt/swap-state!` |
 
 Use `:generated` or `:moc` instead when you need a real widget subclass, a
 virtual those helpers don't cover, or no dependency on private headers.

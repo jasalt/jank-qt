@@ -12,8 +12,8 @@ mkdir my-app && cd my-app
 
 ## devenv (recommended)
 
-Use jank from Nix and take Qt from the **same nixpkgs revision** that jank is
-built with. jank and Qt then share one glibc, and jank's JIT loads Qt
+Use ClojureNative from Nix and take Qt from the **same nixpkgs revision** that ClojureNative is
+built with. ClojureNative and Qt then share one glibc, and ClojureNative's JIT loads Qt
 directly. These two files are this repository's own setup without its
 scripts:
 
@@ -47,13 +47,13 @@ in
 }
 ```
 
-The first `devenv shell` builds jank, which takes a long time.
+The first `devenv shell` builds ClojureNative, which takes a long time.
 
 ## Running
 
-Add cljn-qt's `src` to both jank's module path (for the `.jank` namespaces)
+Add cljn-qt's `src` to both ClojureNative's module path (for the `.jank` namespaces)
 and include path (for the C++ headers they include), plus the Qt flags from
-`pkg-config`. jank takes `-I`, `-D` and `-L` with a separate argument, hence
+`pkg-config`. ClojureNative takes `-I`, `-D` and `-L` with a separate argument, hence
 the splitting loop. Save as `run.sh`:
 
 ```sh
@@ -99,9 +99,9 @@ devenv shell -- bash run.sh aot    # AOT binary in target/my-app
 
 ## Notes
 
-- **Without devenv:** a Nix-built jank and a host Qt use different glibcs.
+- **Without devenv:** a Nix-built ClojureNative and a host Qt use different glibcs.
   Use the host-loader workaround in this repository's `build.sh`, or a
-  non-Nix jank.
+  non-Nix ClojureNative.
 - **nREPL:** only available in JIT mode. Before `run!`, set
   `(reset! qt/nrepl-start jank.nrepl.server.core/background-main)` and pass
   `{:nrepl? true}`, as `examples/cljn_qt/dev_counter.jank` does.
@@ -110,7 +110,7 @@ devenv shell -- bash run.sh aot    # AOT binary in target/my-app
   override with `JQT_MOC`. See [moc](qt-api/moc.md).
 - **Runtime classes:** `cljn-qt.dynamic` additionally needs Qt's private
   headers on the include path; see [runtime classes](qt-api/dynamic.md).
-- **Header changes:** jank caches compiled modules in `target/_cache`. After
+- **Header changes:** ClojureNative caches compiled modules in `target/_cache`. After
   updating cljn-qt, delete it if any `.hpp` changed.
 - **Headers in your namespaces:** a namespace that uses
   `cljn-qt.native/with` or other `cpp/` interop with Qt types must `:include`

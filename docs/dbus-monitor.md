@@ -54,6 +54,6 @@ Redefine `format-event`, `filter-changed!` or `receive!` in the
 QT_QPA_PLATFORM=offscreen dbus-run-session -- ./target/dbus-test
 ```
 
-Require the output `D-Bus monitor test passed` (jank can exit zero after an
+Require the output `D-Bus monitor test passed` (ClojureNative can exit zero after an
 uncaught exception). Host sandbox/SELinux policy may prevent bus access. It is
 not part of `./run-tests`.

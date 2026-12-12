@@ -1,17 +1,17 @@
-# jank issues found in cljn-qt
+# ClojureNative issues found in cljn-qt
 
-Bugs and gaps in jank itself, each with a minimal reproduction that needs no
-Qt. They are candidates for upstream reports. [jank-gotchas.md](jank-gotchas.md)
+Bugs and gaps in ClojureNative itself, each with a minimal reproduction that needs no
+Qt. They are candidates for upstream reports. [clojurenative-gotchas.md](clojurenative-gotchas.md)
 has the workarounds used in this project.
 
 **Status labels:**
 
 - **not verified**: no matching issue found on the
-  [jank tracker](https://github.com/jank-lang/jank/issues) (searched
+  [ClojureNative tracker](https://github.com/clojurenative/clojurenative/issues) (searched
   2026-12-09). It may still be reported under other words.
 - **reported**: links the upstream issue.
 
-Checked with `/nix/store/hm5i5irvlvxb81n32wfzn53k9n6hhgfh-jank-git`. Run a
+Checked with ClojureNative from `/nix/store/hm5i5irvlvxb81n32wfzn53k9n6hhgfh-jank-git`. Run a
 repro with:
 
 ```sh
@@ -22,8 +22,8 @@ mkdir -p /tmp/jr && cat > /tmp/jr/i.jank   # paste the repro, then Ctrl-D
 ## 1. A variadic `fn` returned from `let` fails C++ compilation
 
 **Status:** not verified. Related but different (both closed): `if` with a
-closed-over local, [#1179](https://github.com/jank-lang/jank/issues/1179);
-`case` with an else branch, [#984](https://github.com/jank-lang/jank/issues/984).
+closed-over local, [#1179](https://github.com/clojurenative/clojurenative/issues/1179);
+`case` with an else branch, [#984](https://github.com/clojurenative/clojurenative/issues/984).
 
 ```clojure
 (ns i)
@@ -69,7 +69,7 @@ Expected the ex-info (as in ClojureScript). Actual: `nil`. Catching
 
 ## 3. Vars have no `:ns` or `:name` metadata
 
-**Status:** not verified. [PR #745](https://github.com/jank-lang/jank/pull/745)
+**Status:** not verified. [PR #745](https://github.com/clojurenative/clojurenative/pull/745)
 (merged) fixed `use-fixtures`, which read `(:ns (meta var))`, without adding
 the keys.
 
@@ -109,17 +109,17 @@ the user's source line.
 
 Actual: `TODO: port class`, `TODO: port flesh` and `TODO: port rseq`. The
 second message also has a typo (`flesh`). `rseq` may be covered by the
-umbrella issue [#635](https://github.com/jank-lang/jank/issues/635)
+umbrella issue [#635](https://github.com/clojurenative/clojurenative/issues/635)
 ("[clojure-test-suite] Pending port", open), which doesn't list it by name.
 
 ## Already reported
 
 - Integer arithmetic wraps silently: `(+ 2147483647 1)` is `-2147483648`.
-  [#1208](https://github.com/jank-lang/jank/issues/1208) (open). See
+  [#1208](https://github.com/clojurenative/clojurenative/issues/1208) (open). See
   [threads.md](qt-api/threads.md).
 
 ## Not bugs
 
 - `format` uses `std::format` syntax (`"{}-{}"`), not printf
-  ([PR #831](https://github.com/jank-lang/jank/pull/831)). A printf string such
+  ([PR #831](https://github.com/clojurenative/clojurenative/pull/831)). A printf string such
   as `"%d"` comes back unchanged, with no error.

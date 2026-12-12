@@ -22,13 +22,13 @@ as PySide, but is not a PySide implementation or a general Qt binding.
 - Supported values: int, double, bool and QString.
 - Signals occupy the first local method indexes (Qt requires this); slots and
   methods follow. Signals use `QMetaObject::activate`; slots/methods convert
-  native arguments and resolve a jank handler var at call time.
+  native arguments and resolve a ClojureNative handler var at call time.
 - Stored properties live per instance as QVariants. Writes compare before
   storing and emit NOTIFY only on change; reset restores the default. NOTIFY
   signals are generated or reuse compatible declared signals.
 - Typed method results are converted back into Qt's return slot.
 - Handlers receive the object handle followed by arguments. Native callbacks
-  use the kernel exception boundary; Qt retains no jank objects.
+  use the kernel exception boundary; Qt retains no ClojureNative objects.
 - Factory registration uses a native callable capturing shared class metadata,
   so `qt/make`, introspection, property and signal APIs work unchanged.
 - All definition and object operations use the existing GUI-thread gateway.
@@ -50,7 +50,7 @@ The first prototype was reviewed and revised:
   **versioned classes** are now feasible and implemented (below).
 - Stored properties and typed results were listed as deferred but are a small,
   well-defined extension of the same dispatch; both are now implemented.
-- Test failures inside Qt setup could hang the event loop because jank's
+- Test failures inside Qt setup could hang the event loop because ClojureNative's
   `catch :default` does not bind the exception; tests now stop Qt explicitly.
 
 ## Class shapes and versions

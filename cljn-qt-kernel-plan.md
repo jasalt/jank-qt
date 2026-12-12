@@ -1,9 +1,9 @@
-# Implementation plan: `cljn-qt`, a minimal and REPL-friendly Qt kernel for jank
+# Implementation plan: `cljn-qt`, a minimal and REPL-friendly Qt kernel for jank (now ClojureNative)
 
 > **Historical.** The original implementation plan for the kernel, kept for
-> reference. Several non-goals below (declarative UI, custom painting, event
-> filters) have since been built; see the [README](README.md) for the current
-> state.
+> reference; it predates the jank → ClojureNative rename. Several non-goals
+> below (declarative UI, custom painting, event filters) have since been
+> built; see the [README](README.md) for the current state.
 
 **For:** a coding agent working in a jankyard checkout (`jasalt/jankyard`), creating a new sibling directory `cljn-qt/`.
 **Scope:** step 1 of the previous design (the generic C++ kernel), plus the thin jank data API needed to use it from a REPL. Out of scope here: the reactive core, declarative `ui/mount!`, and a glimmer backend. Those later layers will build on this one.

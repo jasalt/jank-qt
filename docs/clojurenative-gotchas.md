@@ -1,10 +1,10 @@
-# jank gotchas
+# ClojureNative gotchas
 
-Behaviour of the jank version used by this project that differs from Clojure
+Behaviour of the ClojureNative version used by this project that differs from Clojure
 and has caused real bugs here. Each entry has a reproduction; re-check it when
-upgrading jank (`/nix/store/hm5i5irvlvxb81n32wfzn53k9n6hhgfh-jank-git`).
+upgrading ClojureNative (`/nix/store/hm5i5irvlvxb81n32wfzn53k9n6hhgfh-jank-git`).
 Minimal Qt-free reproductions and upstream status are in
-[jank-issues.md](jank-issues.md).
+[clojurenative-issues.md](clojurenative-issues.md).
 
 ## `catch :default` does not bind the exception
 
@@ -28,18 +28,18 @@ binding fails *inside* the catch:
 In cljn-qt this made a failing test hang: the error escaped the handler before
 `qt/stop!`, so the Qt event loop kept running.
 
-**Do:** catch by type when you need the value. jank values (including
+**Do:** catch by type when you need the value. ClojureNative values (including
 `ex-info`) and C++ exceptions are separate kinds, so handle both:
 
 ```clojure
 (try (f)
-     (catch cpp/jank.runtime.object_ref e   ; ex-info and other thrown jank values
+     (catch cpp/jank.runtime.object_ref e   ; ex-info and other thrown ClojureNative values
        (report (or (ex-message e) (pr-str e))))
      (catch cpp/std.exception e             ; C++ exceptions, e.g. from Qt helpers
        (report (cpp/.what e))))
 ```
 
-`cpp/jank.runtime.object_ref` does **not** catch C++ exceptions. jank runtime
+`cpp/jank.runtime.object_ref` does **not** catch C++ exceptions. ClojureNative runtime
 errors are a third kind (`cpp/jank.error_ref`, no message accessor), as handled
 in `src/cljn_qt/core.jank`'s `call-on-gui`.
 
@@ -136,7 +136,7 @@ Function parameters captured by inner `fn`s count as captured locals.
 
 This bites view functions that build handlers inline, such as
 `{:on {:clicked (let [k @n] (fn [& _] …))}}`. Give the closure a fixed arity
-(`(fn [_checked] …)`). [jank-issues.md](jank-issues.md#1-a-variadic-fn-returned-from-let-fails-c-compilation)
+(`(fn [_checked] …)`). [clojurenative-issues.md](clojurenative-issues.md#1-a-variadic-fn-returned-from-let-fails-c-compilation)
 has more variants.
 
 ## A macro cannot declare native code and use it in the same expansion
@@ -157,7 +157,7 @@ inside the `cpp/raw` (a static initializer) and `qt/make` looks it up by name.
 
 C++ template syntax in a symbol doesn't work; use the `#cpp` DSL for template
 types and member pointers (`#cpp (:&member QComboBox currentIndexChanged)`
-works). Downcasts still fail, though, on jank 2026-12:
+works). Downcasts still fail, though, on ClojureNative 2026-12:
 
 ```clojure
 (cpp/qobject_cast<QComboBox*> o)              ;; Unable to find `qobject_cast<QComboBox*>`
@@ -188,14 +188,14 @@ throws `ex-info`. Do the same before any `cpp/cast` of untrusted values.
 (type 100000000000) ;; => integer
 ```
 
-Both are `integer?` in jank. Native code that switches on
+Both are `integer?` in ClojureNative. Native code that switches on
 `object_type` must handle `object_type::small_integer` and
 `object_type::integer` (likewise `small_real`/`real`); prefer helpers like
 `jank::runtime::is_integer` / `to_int` and `is_number` / `to_real()`.
 
 ## `convert<T>` specializations must be visible before first use
 
-jank converts a C++ type implicitly only when
+ClojureNative converts a C++ type implicitly only when
 `jank::runtime::convert<T>` is specialized. Each module compiles its own C++,
 so a module that calls a function taking `QString` needs the specialization
 in its own includes:
@@ -231,7 +231,7 @@ that Qt will own in C++ instead (`cpp/raw` with
 
 ## Enums need one `convert<T>` specialization each
 
-jank converts every enum to an integer through a partial specialization
+ClojureNative converts every enum to an integer through a partial specialization
 constrained on `std::is_enum_v`. A second generic one (say, for all Qt
 enums) is ambiguous with it, so keyword conversion needs a full
 specialization per enum: `JQT_ENUM(T)` or `native/defenum`. `QFlags<E>` is a

@@ -18,7 +18,7 @@ layers need one set of rules to build on.
 
 Public values use maps for structured Qt values, everywhere:
 
-| Qt | jank |
+| Qt | ClojureNative |
 |----|------|
 | `QPoint`, `QPointF` | `{:x :y}` |
 | `QSize`, `QSizeF` | `{:width :height}` |
@@ -45,7 +45,7 @@ or `resource/bytes` (vector of integers).
 | QObject references | checked integer ids | weak; invalid after destruction |
 | Borrowed pointers | typed pointer inside `native/with`, paint or an override | the dynamic extent of the call only |
 | Native resources (`QImage`, `QByteArray`) | opaque handle owning a heap copy (`cljn-qt.resource`) | until GC finalization or `release!`; use after release throws |
-| Arbitrary jank values in `QVariant` | the value itself, opaque to Qt (`jqt::rooted_value`) | while any QVariant copy holds it (uncollectable GC cell) |
+| Arbitrary ClojureNative values in `QVariant` | the value itself, opaque to Qt (`jqt::rooted_value`) | while any QVariant copy holds it (uncollectable GC cell) |
 
 ### Errors
 
@@ -93,5 +93,5 @@ declaration twice in one process is accepted.
   `[row column model]`.
 - One conversion layer (`src/cljn_qt/convert.hpp`) serves both the reflective
   and the typed path, so the two cannot drift.
-- Native resources and jank values inside `QVariant` stay unsupported until
+- Native resources and ClojureNative values inside `QVariant` stay unsupported until
   their experiments decide a representation.

@@ -1,7 +1,7 @@
 # Generated overrides: `defwidget`
 
 `cljn-qt.widget/defwidget` generates a C++ subclass whose virtual functions
-call jank. It uses only public Qt headers and works in both JIT and AOT builds.
+call ClojureNative. It uses only public Qt headers and works in both JIT and AOT builds.
 `cljn-qt.paint` and `cljn-qt.model` are built on it.
 
 ```clojure
@@ -44,7 +44,7 @@ work with any generated list model.
 
 ## Fallback policy
 
-The fallback is used, and jank is not called, when:
+The fallback is used, and ClojureNative is not called, when:
 
 - the object is still being constructed. Virtual functions called from a
   constructor are skipped this way. Only `qt/make` marks the object ready, so

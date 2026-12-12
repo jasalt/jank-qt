@@ -3,16 +3,16 @@
 Reflection (`qt/get`, `qt/set!`, `qt/on!`, `d/invoke!`) only reaches
 properties, signals, slots and `Q_INVOKABLE`s. The rest of Qt is plain C++:
 `QComboBox::addItem`, `QHeaderView::setSectionResizeMode`, enums, value types.
-jank's `cpp/` interop can call it directly. `cljn-qt.native` adds a safe way
+ClojureNative's `cpp/` interop can call it directly. `cljn-qt.native` adds a safe way
 to get a typed pointer from an object id. Public Qt headers only.
 
 ```clojure
 (require '[cljn-qt.native :as n])
 
 (n/with [c QComboBox combo]                 ; combo is an object id
-  (cpp/.addItem c (str "one"))             ; jank string -> QString
+  (cpp/.addItem c (str "one"))             ; ClojureNative string -> QString
   (cpp/.setSizeAdjustPolicy c cpp/QComboBox.AdjustToContents)
-  (cpp/.count c))                          ; => 1, a jank value
+  (cpp/.count c))                          ; => 1, a ClojureNative value
 ```
 
 `with` runs its body on the GUI thread through `qt/gui`, so it is safe from
@@ -36,19 +36,19 @@ harmless, as for `defenum`, `defsignal` and `defctor`:
 (n/defnative QFormLayout "QFormLayout") ; explicit header
 ```
 
-`with` can't use the class name directly because jank can't call
+`with` can't use the class name directly because ClojureNative can't call
 `qobject_cast<T *>` here: neither the `#cpp` DSL form nor `cpp/cast`/
 `cpp/unsafe-cast` performs the downcast. `defnative` generates `jqt::as::T(id)` instead. It is
 C++ and has to be compiled before use, so put it in a top-level form ahead of
-the `with` (see [gotchas](../jank-gotchas.md)).
+the `with` (see [gotchas](../clojurenative-gotchas.md)).
 
 ## Converting values
 
-cljn-qt teaches jank's interop (`jank::runtime::convert<T>`, in
+cljn-qt teaches ClojureNative's interop (`jank::runtime::convert<T>`, in
 `src/cljn_qt/convert.hpp`) to convert common Qt value types both ways, using
 the same shapes as `qt/get`:
 
-| C++ | jank |
+| C++ | ClojureNative |
 |-----|------|
 | `QString` | string |
 | `QStringList` | vector of strings |
@@ -63,7 +63,7 @@ the same shapes as `qt/get`:
 | `QObject *` and subclasses | id (nil for null); arguments take an id or nil, checked with `qobject_cast` |
 
 Arguments convert implicitly; so do results returned from the body.
-Where jank needs the C++ type explicitly (for example `cpp/.resize`'s
+Where ClojureNative needs the C++ type explicitly (for example `cpp/.resize`'s
 overloads), use `(cpp/cast cpp/QSize {:width 64 :height 48})`.
 
 A value that doesn't fit throws `jqt::convert_error` (a `std::exception`):
@@ -73,7 +73,7 @@ A value that doesn't fit throws `jqt::convert_error` (a `std::exception`):
      (catch cpp/jqt.convert_error e (cpp/.what e)))
 ```
 
-Pointer results become ids only where they cross into jank: at the end of a
+Pointer results become ids only where they cross into ClojureNative: at the end of a
 `with` body, or when bound with `let`. Inside a C++ expression such as
 `(cpp/.parentWidget x)` passed straight to another call, the pointer stays
 native. An argument with the wrong class or a dead id throws
@@ -83,7 +83,7 @@ its parent.
 
 ### Constructing objects
 
-jank's `cpp/new` allocates on the GC heap, but Qt frees owned objects with
+ClojureNative's `cpp/new` allocates on the GC heap, but Qt frees owned objects with
 `delete`, which crashes. Declare typed constructors instead:
 
 ```clojure
@@ -99,7 +99,7 @@ don't convert; wrap them in a `cpp/raw` function taking `QString`. Classes in
 
 ### Enums and flags
 
-Enums convert to keywords once declared. jank's own conversion turns every
+Enums convert to keywords once declared. ClojureNative's own conversion turns every
 enum into an integer, so keywords need an explicit specialization per enum:
 
 ```clojure
@@ -126,7 +126,7 @@ enum into an integer, so keywords need an explicit specialization per enum:
   declaration after the first use is a C++ error. Only enums registered with
   `Q_ENUM`/`Q_ENUM_NS` can be declared (checked at compile time).
 
-**String literals bypass the conversion.** jank passes a literal to C++ as
+**String literals bypass the conversion.** ClojureNative passes a literal to C++ as
 `const char *`, so Qt's own constructors handle it: a function taking
 `QColor` given the literal `"nope"` receives an invalid (black) color without
 an error. Values computed at runtime always go through the checked
@@ -161,7 +161,7 @@ them when the code compiles instead, and convert arguments by C++ type:
   `:QObject/object-name-changed`, usable on any QObject).
 - `(connect! id signal f)` replaces the default handler, like `qt/on!`;
   named handlers sit alongside it. Qt keeps only integers; handlers stay in
-  jank, so re-evaluating `connect!` with a new function never stacks
+  ClojureNative, so re-evaluating `connect!` with a new function never stacks
   connections.
 - Arguments use the shared conversions (`QPoint` → `{:x :y}`, `QString` →
   string). Each `defsignal` instantiates C++ for its argument types, so
@@ -178,7 +178,7 @@ them when the code compiles instead, and convert arguments by C++ type:
 
 - **Never keep the pointer.** Don't return it, `cpp/box` it or close over it.
   The object can be destroyed at any later point, and only the id is checked.
-  Return jank values and use ids (`cpp/jqt.id_of`) to refer to objects.
+  Return ClojureNative values and use ids (`cpp/jqt.id_of`) to refer to objects.
 - **Don't block the GUI thread on a worker** that itself calls `with` (or any
   `qt/` function): the worker waits for the GUI thread, which times out as
   "GUI thread busy". Send results back with `qt/later!`.

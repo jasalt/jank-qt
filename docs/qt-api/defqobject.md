@@ -1,4 +1,4 @@
-# Defining QObject classes from jank
+# Defining QObject classes from ClojureNative
 
 `cljn-qt.moc/defqobject` generates a real QObject subclass through Qt's moc.
 It removes embedded C++ class syntax and callback glue without replacing Qt's
@@ -41,7 +41,7 @@ this initial implementation.
 (defn reset-value! [self value] (qt/set! self :value value))
 ```
 
-Class names are globally unique native names, not jank vars. Define each class
+Class names are globally unique native names, not ClojureNative vars. Define each class
 in one namespace, then require that namespace elsewhere. Use an application
 prefix to avoid class-name collisions. The generated type is a final QObject
 subclass, unless it extends a widget base (below).
@@ -78,7 +78,7 @@ The compiler still diagnoses C++ reserved names or inherited-name conflicts.
 
 ### Types
 
-| DSL | Native Qt/C++ | jank |
+| DSL | Native Qt/C++ | ClojureNative |
 |---|---|---|
 | `:int` | `int` | integer (signed 32-bit when calling/emitting) |
 | `:double` | `double` | number |
@@ -168,8 +168,8 @@ of `qt/run!`; they never unwind through Qt's event loop.
 
 Factory registration supplements the fixed widget whitelist. All the usual
 handle, property, signal and lifetime APIs work. Do not retain a generated
-object past its parent's lifetime. Qt callbacks hold no jank closures or
-unrooted jank state.
+object past its parent's lifetime. Qt callbacks hold no ClojureNative closures or
+unrooted ClojureNative state.
 
 ## REPL workflow
 
@@ -194,7 +194,7 @@ Identical declarations can be repeated in one JIT session using a generated
 include guard. A changed declaration fingerprint reports “restart the process”.
 Do not treat this as namespace/class hot reload: change behavior via vars,
 restart for native shape changes, and use one class definition per AOT program.
-AOT/JIT caching still follows jank's normal rules.
+AOT/JIT caching still follows ClojureNative's normal rules.
 
 ## Implementation and next experiment
 

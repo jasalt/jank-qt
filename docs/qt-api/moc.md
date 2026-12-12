@@ -1,4 +1,4 @@
-# Using Qt moc directly from jank
+# Using Qt moc directly from ClojureNative
 
 This guide describes the retained **raw C++** API and reference demos. For the
 declaration DSL, see [defqobject](defqobject.md). Both use the same moc
@@ -82,7 +82,7 @@ The optional second literal string supplies moc arguments, for example:
 ```
 
 These are **moc flags only**. Compiler include paths, defines, and linker
-libraries still have to be supplied to jank, and must agree with moc's view.
+libraries still have to be supplied to ClojureNative, and must agree with moc's view.
 Keep moc options to preprocessing flags; overriding input/output handling
 would break the helper's protocol. For simple declarations the example needs
 no extra options. More complex conditional/included declarations need the
@@ -102,16 +102,16 @@ appropriate `-I` and `-D` flags explicitly.
   standalone application's normal signal-handling path does not run moc.
 
 The macro uses a C++ process helper because relying on a JVM shell library
-would not be appropriate for jank. QProcess is provided by QtCore, already
+would not be appropriate for ClojureNative. QProcess is provided by QtCore, already
 available with QtWidgets. No extra Qt module is needed.
 
 ## Verified findings
 
-Tested with the checkout's jank and Qt 6.11.2:
+Tested with the checkout's ClojureNative and Qt 6.11.2:
 
 1. `./build.sh moc-demo` successfully compiles the example through AOT.
 2. `moc-test` receives value 1 through the generated signal, replaces the
-   jank handler, then observes `Redefined: 2` through the same native object.
+   ClojureNative handler, then observes `Redefined: 2` through the same native object.
 3. Loading the example through the running nREPL on port 41551 successfully
    invokes moc and compiles its output in the JIT. Observed `Native signal: 1`,
    then `Live: 2` after handler replacement. The temporary example window and
@@ -121,7 +121,7 @@ Tested with the checkout's jank and Qt 6.11.2:
 5. Input producing no meta-object code is rejected with
    `cljn-qt moc: no meta-object code generated`.
 6. AOT needs explicit `(:include "cljn_qt/kernel.hpp")` in the example when
-   its raw C++ refers to `jqt`: requiring the core jank namespace alone does
+   its raw C++ refers to `jqt`: requiring the core ClojureNative namespace alone does
    not make its C++ declarations available in every compiled translation unit.
 
 7. The migrated D-Bus demo built in AOT and loaded in a fresh JIT process.
@@ -129,19 +129,19 @@ Tested with the checkout's jank and Qt 6.11.2:
    with `["Hello from cljn-qt"]`. The AOT D-Bus integration test also reported
    `D-Bus monitor test passed`.
 
-The test runner requires an explicit success marker because this jank build
+The test runner requires an explicit success marker because this ClojureNative build
 can print an uncaught exception and nevertheless exit zero.
 
 ## Limits and design choices
 
-- This is C++ embedded in jank, not a generator from jank function definitions.
+- This is C++ embedded in ClojureNative, not a generator from ClojureNative function definitions.
 - Native classes are fixed once loaded. Changing slot signatures, signals, or
-  properties requires a fresh process. Redefine jank handlers instead.
+  properties requires a fresh process. Redefine ClojureNative handlers instead.
 - `raw` has no automatic fresh class names or reload machinery. The separate
   `defqobject` DSL generates classes through this same pipeline; it is not a
   custom runtime meta-object implementation.
-- Native callbacks must not retain unrooted jank objects. The example resolves
-  a jank var on every signal; it does not capture a jank closure in Qt's heap.
+- Native callbacks must not retain unrooted ClojureNative objects. The example resolves
+  a ClojureNative var on every signal; it does not capture a ClojureNative closure in Qt's heap.
 - All native object creation/use/destruction in the example runs on the GUI
   thread; the process helper itself runs at compilation/macro-expansion time.
 - Use moc from the same Qt installation as the headers/libraries. An override
@@ -149,7 +149,7 @@ can print an uncaught exception and nevertheless exit zero.
 - Qt's moc restrictions still apply: no Q_OBJECT class templates, no signals
   or slots in nested classes, and QObject must be the first base in supported
   multiple inheritance. Types in signatures should be fully qualified.
-- Build caching/invalidation follows jank's normal compilation behavior.
+- Build caching/invalidation follows ClojureNative's normal compilation behavior.
   Changes to external headers or moc options may require clearing
   `target/_cache`; there is no separate moc dependency scanner here.
 
@@ -162,5 +162,5 @@ can print an uncaught exception and nevertheless exit zero.
   by default, and supported command-line options.
 
 Recommendation: keep this small macro as an opt-in tool. It proves custom Qt
-signals/slots can be authored directly in jank without build-script glue,
-while leaving live application behavior in ordinary redefinable jank vars.
+signals/slots can be authored directly in ClojureNative without build-script glue,
+while leaving live application behavior in ordinary redefinable ClojureNative vars.

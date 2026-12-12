@@ -5,13 +5,13 @@
 
 ## Context
 
-`cljn-qt.moc/raw` proves that Qt's moc can run during jank macro expansion,
+`cljn-qt.moc/raw` proves that Qt's moc can run during ClojureNative macro expansion,
 with the declaration and generated implementation compiled in the same JIT or
 AOT unit. It requires no generated files or separate native library.
 
 The raw counter and D-Bus examples also expose the cost: embedded C++ class
 syntax, manually boxed callback arguments, explicit live-var lookup, and
-hand-written ownership/connection glue. Application behavior belongs in jank,
+hand-written ownership/connection glue. Application behavior belongs in ClojureNative,
 not in un-reloadable native method bodies.
 
 Qt signals are events, not reactive cells. A stored property with an equality
@@ -54,7 +54,7 @@ Add `cljn-qt.moc/defqobject`:
   reused; otherwise it is generated. Notifiers take exactly one argument of
   the property's type.
 - Slots and invokables return void. They forward an object handle and boxed
-  arguments to a live jank var. No closures or jank state are retained by Qt.
+  arguments to a live ClojureNative var. No closures or ClojureNative state are retained by Qt.
 - Reject malformed declarations, unsupported types/options, duplicate names,
   invalid defaults, incompatible NOTIFY signatures and non-var handlers
   before invoking moc. Overloads are deliberately outside the initial DSL.
@@ -90,7 +90,7 @@ in a JIT session; a changed declaration produces a compiler diagnostic asking
 for a process restart. This is not a class hot-reload implementation. In AOT,
 normal one-definition rules still apply: define a class in one namespace and
 require it elsewhere. Namespace recompilation and cache invalidation remain
-jank's responsibility. The macro still runs moc on an identical repeat.
+ClojureNative's responsibility. The macro still runs moc on an identical repeat.
 
 ### Keep raw examples
 
@@ -131,7 +131,7 @@ custom inheritance and Qt modules such as D-Bus.
 
 ## Consequences
 
-Most application behavior can be edited live in jank. Native declaration shape
+Most application behavior can be edited live in ClojureNative. Native declaration shape
 remains fixed and moc must be available at compilation/macro-expansion time,
 not during ordinary AOT application execution. Type limitations are explicit.
 The fixed kernel has one additive factory-registration seam, but is still not

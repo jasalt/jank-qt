@@ -1,6 +1,6 @@
 # Native resources
 
-`cljn-qt.resource` holds Qt values that are not converted to jank data:
+`cljn-qt.resource` holds Qt values that are not converted to ClojureNative data:
 images and byte arrays. A *handle* owns a copy of the value. The value is
 freed when the handle is garbage-collected, or earlier with `release!`.
 Handles are plain values: they have no id, are not QObjects and don't need
@@ -52,7 +52,7 @@ survive text conversion. Use `utf8` or `bytes`.
 ## Limits
 
 - Through `QVariant` (`qt/set!` on a `QVariant` property, model data), a
-  handle travels as an opaque jank value: jank gets it back, but Qt sees no
+  handle travels as an opaque ClojureNative value: ClojureNative gets it back, but Qt sees no
   `QImage`. Use typed interop when Qt itself must read the image.
-- No painting onto an image from jank yet. Draw in C++ through typed interop
+- No painting onto an image from ClojureNative yet. Draw in C++ through typed interop
   (`QPainter p(&image)` in a `cpp/raw` function).

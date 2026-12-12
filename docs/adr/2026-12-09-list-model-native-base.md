@@ -1,4 +1,4 @@
-# Native list-model base with jank virtual handlers
+# Native list-model base with ClojureNative virtual handlers
 
 Date: 2026-12-09
 
@@ -12,8 +12,8 @@ require ordered begin/end notifications, rather than ordinary properties.
 
 Provide a separate `cljn-qt.model` namespace and one public-API native
 QAbstractListModel subclass. Forward rowCount, data, setData, flags and
-roleNames to jank dispatch functions. Keep per-instance handlers in object
-state, resolve vars at call time, and retain no jank references in Qt.
+roleNames to ClojureNative dispatch functions. Keep per-instance handlers in object
+state, resolve vars at call time, and retain no ClojureNative references in Qt.
 
 Register a factory named CljnListModel. Since the wrapper inherits its
 base meta-object without Q_OBJECT, the kernel remembers registered factory

@@ -106,5 +106,5 @@ Redefining `view` at the REPL takes effect on the next render. Pass the var
 - Item views (`QListView`, `QComboBox` items) are populated through
   [models](model.md) or their own APIs, not children.
 - In a closure that is the value of a `let` in a view, write
-  `(fn [] …)` instead of `(fn [& _] …)`. A jank bug rejects variadic closures
-  there ([jank-issues](../jank-issues.md)).
+  `(fn [] …)` instead of `(fn [& _] …)`. A ClojureNative bug rejects variadic closures
+  there ([ClojureNative issues](../clojurenative-issues.md)).
