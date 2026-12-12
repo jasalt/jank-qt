@@ -286,7 +286,9 @@ not "any public class": each base needs its curated override entries.
 - disposal tied to an owner object's destruction.
 
 `task-test` covers a bounded flood and checks that a cancelled task delivers
-no further callbacks.
+no further `:on-done`/`:on-progress` callbacks. `:on-finished` still runs
+after cancellation (also when the owner was destroyed), so it must not assume
+its owner is alive.
 
 ## Phase 5: declarative UI and Clojure conveniences
 
