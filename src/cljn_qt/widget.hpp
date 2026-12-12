@@ -10,7 +10,7 @@
  * registry, which emits an override that calls one of these helpers. The
  * helpers own the fallback policy: before construction finishes, when the
  * handler throws, or when it returns :default, the base implementation (or a
- * safe value for pure virtuals) is used. Qt keeps no jank objects; handlers
+ * safe value for pure virtuals) is used. Qt keeps no ClojureNative objects; handlers
  * are resolved through cljn-qt.widget/dispatch! on every call. */
 namespace jqt_widget
 {

@@ -14,7 +14,7 @@ in
   ];
 
   env = {
-    # Use the same glibc for jank and Qt; no host-binary patching is needed.
+    # Use the same glibc for ClojureNative and Qt; no host-binary patching is needed.
     JQT_NIX_ENV = "1";
     JANK = "${jank}/bin/jank";
     QT_PLUGIN_PATH = "${qt.qtbase}/${pluginPrefix}:${qt.qtwayland}/${pluginPrefix}";

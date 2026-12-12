@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# JIT mode: the AOT runtime in this jank build does not include nREPL/JIT symbols.
+# JIT mode: the AOT runtime in this ClojureNative build does not include nREPL/JIT symbols.
 set -euo pipefail
 cd "$(dirname "$0")"
 JANK=${JANK:-jank}

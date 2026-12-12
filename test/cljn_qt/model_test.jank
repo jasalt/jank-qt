@@ -78,7 +78,7 @@ inline void click(long long id) { qobject_cast<QAbstractButton *>(jqt::object(id
     (assert (thrown (fn [] (model/insert! m 9 9 #(identity nil)))))
     (qt/destroy! m)))
 
-;; E2: jank values Qt can't represent (functions, atoms) pass through a
+;; E2: ClojureNative values Qt can't represent (functions, atoms) pass through a
 ;; QVariant unchanged and stay alive while only Qt holds them.
 (defn- opaque-value-tests []
   (let [counter (atom 0)

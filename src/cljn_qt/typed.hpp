@@ -9,8 +9,8 @@
  * JQT_SIGNAL(T, signal) takes &T::signal in C++, so the compiler checks that
  * the signal exists, deduces its parameters, and converts each argument with
  * jank::runtime::convert<T> (convert.hpp). It registers a connector under
- * "T/signal", which cljn-qt.native/connect! looks up at runtime; jank cannot
- * declare and call C++ in one macro expansion (see the jank gotchas).
+ * "T/signal", which cljn-qt.native/connect! looks up at runtime; ClojureNative cannot
+ * declare and call C++ in one macro expansion (see docs/clojurenative-gotchas.md).
  *
  * Private signals (QTimer::timeout, QObject::objectNameChanged) carry a
  * trailing QPrivateSignal tag that can't be named outside the class. The
@@ -56,7 +56,7 @@ namespace jqt::typed
   };
 
   // Calls cljn-qt.native/dispatch! with the connection key and converted
-  // arguments. Holds only integers: the handler stays in a jank atom.
+  // arguments. Holds only integers: the handler stays in a ClojureNative atom.
   template <typename L>
   struct handler;
   template <typename... A>

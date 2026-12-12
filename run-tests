@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# jank AOT binaries can exit 0 after an uncaught exception, so require each
+# ClojureNative AOT binaries can exit 0 after an uncaught exception, so require each
 # test's success line rather than trusting the exit status alone.
 set -uo pipefail
 cd "$(dirname "$0")"

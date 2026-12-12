@@ -6,7 +6,7 @@
 (defonce counter (atom nil))
 (defonce label (atom nil))
 
-;; Typed, observable data is a property; free-form jank data is object state
+;; Typed, observable data is a property; free-form ClojureNative data is object state
 ;; (PySide's self.history), cleared automatically when the object dies.
 (defn advance-counter! [self]
   (let [n (inc (qt/get self :value))]

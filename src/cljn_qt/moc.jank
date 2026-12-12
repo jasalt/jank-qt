@@ -1,6 +1,6 @@
 (ns cljn-qt.moc
   "Optional moc-backed C++ declarations and a typed QObject DSL.
-   Native type declarations are fixed; slot behavior resolves live jank vars."
+   Native type declarations are fixed; slot behavior resolves live ClojureNative vars."
   (:require [cljn-qt.core :as qt]
             [cljn-qt.convert :as c]
             [cljn-qt.qobject :as qobject]

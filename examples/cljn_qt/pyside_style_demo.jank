@@ -5,7 +5,7 @@
    - runtime QObject class with :list, :map and :object properties  (item 3)
    - event hooks instead of mousePressEvent/keyPressEvent overrides  (item 2)
    - several keyed handlers on one signal, toggled independently     (item 1)
-   - per-object jank state instead of self.attr                      (item 4)
+   - per-object ClojureNative state instead of self.attr                      (item 4)
 
    Drag on the paint widget to draw strokes (item 6).
    Ctrl+Z or the button undoes, Escape
@@ -22,7 +22,7 @@
 (defn undo! [self]
   (let [strokes (qt/get self :strokes)]
     (when (seq strokes)
-      ;; Undone strokes go to an undo history kept as plain jank state.
+      ;; Undone strokes go to an undo history kept as plain ClojureNative state.
       (qt/swap-state! self update :undone (fnil conj []) (peek strokes))
       (qt/set! self :strokes (pop strokes)))))
 

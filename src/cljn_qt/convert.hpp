@@ -1,10 +1,10 @@
 #pragma once
 
-/* jank <-> Qt value conversions (ADR 2026-12-09-jank-native-api-contracts).
+/* ClojureNative <-> Qt value conversions (ADR 2026-12-09-native-api-contracts).
  *
  * jqt::conv::* are the shared building blocks used by the reflective API
  * (jqt::to_jank) and by jank::runtime::convert<T> specializations, which make
- * jank's cpp/ interop convert Qt value types implicitly. Public headers only.
+ * ClojureNative's cpp/ interop convert Qt value types implicitly. Public headers only.
  *
  * convert<T> specializations are global to the process. cljn-qt owns those
  * for the types below; include this header (via kernel.hpp) before any code
@@ -313,7 +313,7 @@ namespace jank::runtime
 }
 
 /* Keyword conversion for one Q_ENUM/Q_ENUM_NS enum. Must be a full
- * specialization: a generic one is ambiguous with jank's own (integer)
+ * specialization: a generic one is ambiguous with ClojureNative's own (integer)
  * conversion for every enum. Declare before the first use of the enum in
  * interop code, including defsignal: a later specialization is an error.
  * cljn-qt.native/defenum wraps it with an include guard. */

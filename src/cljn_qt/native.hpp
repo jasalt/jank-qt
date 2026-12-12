@@ -1,8 +1,8 @@
 #pragma once
 #include "kernel.hpp"
 
-// Checked handle -> typed pointer accessors for jank's cpp/ interop.
-// jank cannot spell qobject_cast<T *> (no template arguments, cpp/cast
+// Checked handle -> typed pointer accessors for ClojureNative's cpp/ interop.
+// ClojureNative cannot spell qobject_cast<T *> (no template arguments, cpp/cast
 // rejects downcasts), so each class gets a plain function jqt::as::T(id).
 // Public Qt headers only.
 #define JQT_AS(T)                                                            \

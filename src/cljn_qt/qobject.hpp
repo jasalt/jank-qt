@@ -7,7 +7,7 @@
 
 namespace jqt_qobject
 {
-  // Only transient boxed arguments cross this boundary. Qt retains no jank refs.
+  // Only transient boxed arguments cross this boundary. Qt retains no ClojureNative refs.
   inline void dispatch(char const *ns, char const *name, QObject *self,
                        std::initializer_list<jqt::object_ref> args)
   {

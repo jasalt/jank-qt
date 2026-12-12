@@ -1,5 +1,5 @@
 (ns cljn-qt.native
-  "Direct C++ Qt API access from jank for what reflection cannot reach
+  "Direct C++ Qt API access from ClojureNative for what reflection cannot reach
    (non-slot methods, enums, value types). Handles become typed pointers only
    inside `with`, on the GUI thread; pointers never outlive the body."
   (:require [clojure.string :as str]
@@ -32,7 +32,7 @@
 
 (defmacro with
   "Bind sym to the object id's C++ pointer, checked with qobject_cast, and
-   run body on the GUI thread. Returns body's value, which must be a jank
+   run body on the GUI thread. Returns body's value, which must be a ClojureNative
    value. Qt value types (QString, QSize, QColor, ...), declared enums,
    flags and QObject pointers (as ids) convert implicitly; see convert.hpp.
 
@@ -83,7 +83,7 @@
    (defctor QToolBar [] [QString] [QString QWidget*])
    (make QToolBar (str \"Tools\") window)   ; => id
 
-   jank's cpp/new can't be used for Qt objects: it allocates on the GC heap,
+   ClojureNative's cpp/new can't be used for Qt objects: it allocates on the GC heap,
    and Qt frees parented objects with delete. Use as a top-level form.
    header defaults to the class name; pass it as a string first:
    (defctor \"QtWidgets\" QToolBar [QString])."

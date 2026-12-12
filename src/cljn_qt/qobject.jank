@@ -33,7 +33,7 @@
     (fail! "slot handler must be a var literal, e.g. #'advance!" {:handler form}))
   (let [s (second form)
         resolved (resolve s)
-        ;; jank vars don't currently carry Clojure's :ns/:name metadata.
+        ;; ClojureNative vars don't currently carry Clojure's :ns/:name metadata.
         ;; Their printed representation is #'fully.qualified/name.
         qualified (if resolved (symbol (subs (str resolved) 2)) s)]
     ;; Local forward declarations need not exist yet. Qualified unresolved

@@ -1,7 +1,7 @@
 #pragma once
 
 /* cljn-qt's fixed Qt kernel. Adapted from glimmer-qt (MIT), see LICENSE.
- * Qt-owned callbacks contain only integer ids; jank values stay in jank atoms. */
+ * Qt-owned callbacks contain only integer ids; ClojureNative values stay in ClojureNative atoms. */
 #include <QApplication>
 #include <QBoxLayout>
 #include <QCalendarWidget>
@@ -65,7 +65,7 @@
 
 namespace jqt
 {
-  /* A jank value held only by Qt, inside a QVariant (experiment E2). The GC
+  /* A ClojureNative value held only by Qt, inside a QVariant (experiment E2). The GC
    * doesn't scan Qt's heap, so the reference lives in an uncollectable cell:
    * the value stays reachable while any QVariant copy exists and becomes
    * collectable when the last copy goes away. */
@@ -390,11 +390,11 @@ namespace jqt
     }
   }
 
-  // Generic jank -> QVariant: nil, booleans, integers, reals, strings,
+  // Generic ClojureNative -> QVariant: nil, booleans, integers, reals, strings,
   // keywords (as names), vectors/lists/sets -> QVariantList,
   // maps -> QVariantMap (keys stringified; keywords without ':').
   // Anything else (functions, atoms, records, resources) is kept as the
-  // jank value itself (rooted_value), opaque to Qt; to_jank returns it.
+  // ClojureNative value itself (rooted_value), opaque to Qt; to_jank returns it.
   inline QVariant to_variant(object_ref value, int depth = 0)
   {
     using namespace jank::runtime;
@@ -729,7 +729,7 @@ namespace jqt
   inline void drain_deletes() { QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); }
 
   // Event hooks: one filter object per watched object. Qt-owned state is only
-  // the watched id and the set of event types; handlers stay in jank atoms.
+  // the watched id and the set of event types; handlers stay in ClojureNative atoms.
   inline object_ref event_data(QEvent *e)
   {
     auto const mouse_button = [](Qt::MouseButton b) -> char const * {
@@ -751,7 +751,7 @@ namespace jqt
       return make_box<persistent_vector>(v);
     };
     native_persistent_vector kv;
-    // Flat [name value ...]; jank turns names into keywords.
+    // Flat [name value ...]; ClojureNative turns names into keywords.
     auto put = [&](char const *k, object_ref v) { kv = kv.push_back(make_box(k)).push_back(v); };
     switch(e->type())
     {

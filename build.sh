@@ -14,7 +14,7 @@ for f in $(pkg-config --cflags --libs "${qt_modules[@]}"); do
     -l*) flags+=("$f") ;;
   esac
 done
-# Outside devenv, Nix jank needs the host loader/glibc to use system Qt.
+# Outside devenv, Nix ClojureNative needs the host loader/glibc to use system Qt.
 jank_real=$(readlink -f "$(command -v "$JANK")")
 if [[ -z ${JQT_NIX_ENV:-} && $jank_real == /nix/store/* ]]; then
   nix_bin=$(dirname "$jank_real")

@@ -11,7 +11,7 @@
 (defonce ^:private live-handlers (atom {}))
 ;; {id {event-type-int f}}
 (defonce ^:private event-handlers (atom {}))
-;; {id state-map}: arbitrary jank data attached to live objects.
+;; {id state-map}: arbitrary ClojureNative data attached to live objects.
 (defonce ^:private object-state (atom {}))
 (defonce ^:private pending (atom {}))
 (defonce ^:private last-job (atom 0))
@@ -49,7 +49,7 @@
   (let [p (promise)
         job (fn [] (deliver p (try [:ok (f)]
                                   (catch cpp/jank.runtime.object_ref e [:err e])
-                                  (catch cpp/jank.error_ref _ [:err (ex-info "cljn-qt: jank runtime error on GUI thread" {:kind :jank-error})])
+                                  (catch cpp/jank.error_ref _ [:err (ex-info "cljn-qt: ClojureNative runtime error on GUI thread" {:kind :jank-error})])
                                   (catch cpp/std.exception e [:err (ex-info (cpp/.what e) {:kind :exception})]))))
         id (post-job! 0 job)]
     (let [result (await p)]
@@ -100,7 +100,7 @@
          (catch cpp/std.exception e
            (report-handler-error! (ex-info (cpp/.what e) {:kind :exception}) "exception" (cpp/.what e) signal id))
          (catch cpp/jank.error_ref _
-           (report-handler-error! (ex-info "cljn-qt: jank runtime error in handler" {:kind :error})
+           (report-handler-error! (ex-info "cljn-qt: ClojureNative runtime error in handler" {:kind :error})
                                   "error" "jank runtime error" signal id))))
   nil)
 
@@ -152,7 +152,7 @@
              (println (str "cljn-qt: on-error itself threw: "
                           (or (ex-message bad) (pr-str bad)) "; continuing")))
            (catch cpp/jank.error_ref _
-             (println "cljn-qt: on-error itself threw a jank runtime error; continuing"))
+             (println "cljn-qt: on-error itself threw a ClojureNative runtime error; continuing"))
            (catch cpp/std.exception bad
              (println (str "cljn-qt: on-error itself threw: " (cpp/.what bad) "; continuing"))))
       true)))
@@ -425,8 +425,8 @@
     (throw (ex-info (str "cljn-qt: dead or unknown object id " id) {:id id}))))
 
 (defn state
-  "Jank data attached to a live object (PySide's self.attr), as a map.
-   Any jank value is allowed; nothing is stored in Qt. Cleared when the
+  "ClojureNative data attached to a live object (PySide's self.attr), as a map.
+   Any ClojureNative value is allowed; nothing is stored in Qt. Cleared when the
    object is destroyed. (state id k) / (state id k not-found) read one key."
   ([id] (gui #(do (live! id) (clojure.core/get @object-state id {}))))
   ([id k] (clojure.core/get (state id) k))

@@ -43,7 +43,7 @@ inline jqt::object_ref value(long long id, int row) {
    :data (fn [_ index role] (when (zero? role) (get items (:row index))))})
 
 ; Not via qt/make: like a virtual called from the constructor, the object
-; isn't ready, so overrides use the fallback without calling jank.
+; isn't ready, so overrides use the fallback without calling ClojureNative.
 (cpp/raw "namespace jqt_widget_test {
 inline bool unready_falls_back() {
   TestPanel p; TestList m;

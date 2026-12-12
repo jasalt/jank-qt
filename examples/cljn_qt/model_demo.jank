@@ -1,6 +1,6 @@
 (ns cljn-qt.model-demo
   "A QListView backed by a native QAbstractListModel whose virtual methods
-   call jank. No moc, private Qt headers, or runtime meta-object builder."
+   call ClojureNative. No moc, private Qt headers, or runtime meta-object builder."
   (:require [cljn-qt.core :as qt]
             [cljn-qt.model :as model]))
 

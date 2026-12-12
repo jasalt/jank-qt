@@ -1,5 +1,5 @@
 (ns cljn-qt.widget
-  "Generated native subclasses with jank virtual overrides (defwidget).
+  "Generated native subclasses with ClojureNative virtual overrides (defwidget).
    A curated registry describes each supported virtual function: its C++
    signature, how arguments and the result convert, and its fallback.
    Public Qt headers only; works in JIT and AOT."

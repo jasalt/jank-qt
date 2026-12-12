@@ -1,5 +1,5 @@
 (ns cljn-qt.convert-test
-  "Shared jank <-> Qt value conversions: reflective API, signal arguments and
+  "Shared ClojureNative <-> Qt value conversions: reflective API, signal arguments and
    implicit cpp/ interop through jank::runtime::convert<T>."
   (:require [cljn-qt.core :as qt]
             [cljn-qt.native :as n])

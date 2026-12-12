@@ -208,7 +208,7 @@ inline void resize(long long id, int w, int h) { static_cast<QWidget*>(jqt::obje
               (check "swap-state!" 3 (:count (qt/swap-state! r update :count + 2)))
               (check "state key" 3 (qt/state r :count))
               (check "state not-found" :none (qt/state r :missing :none))
-              (check "state keeps any jank value" :callable ((qt/state r :f)))
+              (check "state keeps any ClojureNative value" :callable ((qt/state r :f)))
               (check "state on unknown id throws" 999999
                      (:id (ex-data (thrown (fn [] (qt/state 999999))))))
               (qt/on! r :clicked (fn []))

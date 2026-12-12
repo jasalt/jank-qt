@@ -1,5 +1,5 @@
 (ns cljn-qt.paint
-  "QWidget with a jank paintEvent. Handlers return drawing commands as data;
+  "QWidget with a ClojureNative paintEvent. Handlers return drawing commands as data;
    this namespace validates and interprets them. C++ only owns the painter."
   (:require [cljn-qt.core :as qt]
             [cljn-qt.widget :as widget])

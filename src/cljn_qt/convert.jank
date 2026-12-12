@@ -1,5 +1,5 @@
 (ns cljn-qt.convert
-  "Names and plain jank values used by cljn-qt's reflective Qt API."
+  "Names and plain ClojureNative values used by cljn-qt's reflective Qt API."
   (:require [clojure.string :as str]))
 
 (defn kebab

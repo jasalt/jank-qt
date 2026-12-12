@@ -1,5 +1,5 @@
 (ns cljn-qt.resource
-  "Native resources: QImage and QByteArray values owned by jank handles.
+  "Native resources: QImage and QByteArray values owned by ClojureNative handles.
    A handle frees its value when garbage-collected; release! frees it now.
    In typed interop (cpp/ calls, native/with) QImage and QByteArray
    parameters take handles and results become new handles. Handles are

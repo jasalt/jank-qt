@@ -1,5 +1,5 @@
 (ns cljn-qt.moc-demo
-  "A real moc-generated signal, with behavior owned by a live jank var."
+  "A real moc-generated signal, with behavior owned by a live ClojureNative var."
   (:require [cljn-qt.core :as qt]
             [cljn-qt.moc :as moc])
   (:include "cljn_qt/kernel.hpp"))
@@ -45,7 +45,7 @@ inline void destroy() { delete counter; counter = nullptr; }
 (defn close! [] (qt/gui #(cpp/jqt_moc_demo.destroy)))
 
 (defn ui []
-  (let [w (qt/make :QWidget {:layout :vbox :window-title "moc from jank"})
+  (let [w (qt/make :QWidget {:layout :vbox :window-title "moc from ClojureNative"})
         l (qt/make :QLabel {:text "Native signal: 0" :object-name "value"} w)
         b (qt/make :QPushButton {:text "Emit custom signal"} w)]
     (reset! label l)
