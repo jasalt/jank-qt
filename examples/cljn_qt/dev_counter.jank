@@ -1,0 +1,9 @@
+(ns cljn-qt.dev-counter
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.counter :as counter]
+            [jank.nrepl.server.core :as nrepl]))
+
+(reset! qt/nrepl-start nrepl/background-main)
+
+(defn -main [& args]
+  (apply counter/-main args))

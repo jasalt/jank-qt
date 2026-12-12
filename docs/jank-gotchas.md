@@ -25,7 +25,7 @@ binding fails *inside* the catch:
   (qt/stop!))                ; never reached
 ```
 
-In jank-qt this made a failing test hang: the error escaped the handler before
+In cljn-qt this made a failing test hang: the error escaped the handler before
 `qt/stop!`, so the Qt event loop kept running.
 
 **Do:** catch by type when you need the value. jank values (including
@@ -41,7 +41,7 @@ In jank-qt this made a failing test hang: the error escaped the handler before
 
 `cpp/jank.runtime.object_ref` does **not** catch C++ exceptions. jank runtime
 errors are a third kind (`cpp/jank.error_ref`, no message accessor), as handled
-in `src/jank_qt/core.jank`'s `call-on-gui`.
+in `src/cljn_qt/core.jank`'s `call-on-gui`.
 
 JVM exception classes do not exist: `(catch Exception e …)`, `Throwable` and
 `clojure.lang.ExceptionInfo` fail analysis with
@@ -91,7 +91,7 @@ These are runtime errors, so they surface only when the code path runs.
 ```
 
 To get a var's qualified symbol, parse its printed form, as
-`src/jank_qt/qobject.jank` does:
+`src/cljn_qt/qobject.jank` does:
 
 ```clojure
 (symbol (subs (str (resolve 'alias/f)) 2)) ;; => fully.qualified/f
@@ -167,7 +167,7 @@ works). Downcasts still fail, though, on jank 2026-12:
 ```
 
 Wrap the instantiation in a plain C++ function (`jqt::as::QComboBox(id)` in
-`src/jank_qt/native.hpp`) and call that. Pointer types use the `(:* T)` form,
+`src/cljn_qt/native.hpp`) and call that. Pointer types use the `(:* T)` form,
 e.g. `(cpp/unbox (:* QComboBox) boxed)`.
 
 ## Casting a non-number to a C++ integer is not catchable as a value
@@ -178,7 +178,7 @@ e.g. `(cpp/unbox (:* QComboBox) boxed)`.
 ```
 
 The runtime error is neither `object_ref` nor `std::exception`, so the usual
-two-clause catch misses it. `jank-qt.native` checks `integer?` first, then
+two-clause catch misses it. `cljn-qt.native` checks `integer?` first, then
 throws `ex-info`. Do the same before any `cpp/cast` of untrusted values.
 
 ## Integers have two runtime types
@@ -202,11 +202,11 @@ in its own includes:
 
 ```clojure
 (ns app (:include "QWidget"))                  ;; error: undefined template convert<QString>
-(ns app (:include "jank_qt/native.hpp" ...))   ;; ok: includes kernel.hpp -> convert.hpp
+(ns app (:include "cljn_qt/native.hpp" ...))   ;; ok: includes kernel.hpp -> convert.hpp
 ```
 
 A specialization is global to the process, so define each one in exactly one
-header. jank-qt owns those in `src/jank_qt/convert.hpp`.
+header. cljn-qt owns those in `src/cljn_qt/convert.hpp`.
 
 ## String literals skip `convert<T>`
 

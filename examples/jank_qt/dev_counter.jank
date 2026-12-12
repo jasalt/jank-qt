@@ -1,9 +1,0 @@
-(ns jank-qt.dev-counter
-  (:require [jank-qt.core :as qt]
-            [jank-qt.counter :as counter]
-            [jank.nrepl.server.core :as nrepl]))
-
-(reset! qt/nrepl-start nrepl/background-main)
-
-(defn -main [& args]
-  (apply counter/-main args))

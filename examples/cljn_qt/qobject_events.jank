@@ -1,0 +1,36 @@
+(ns cljn-qt.qobject-events
+  "A typed event source and receiving slot, both defined without C++ strings."
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.moc :as moc]))
+
+(moc/defqobject DslEventSource
+  (signal message [text :string urgent :bool]))
+
+(moc/defqobject DslEventSink
+  (property lastMessage :string)
+  (slot receive [text :string urgent :bool] #'receive!))
+
+(defn receive! [self text urgent]
+  (qt/set! self :last-message (str (when urgent "! ") text)))
+
+(defonce source (atom nil))
+(defonce sink (atom nil))
+(defonce output (atom nil))
+(defn forward! [text urgent]
+  (moc/invoke! @sink "receive(QString,bool)" text urgent))
+(defn display! [text] (qt/set! @output :text text))
+(defn send! [] (moc/emit! @source "message(QString,bool)" "Hello from a typed Qt signal" true))
+
+(defn ui []
+  (let [w (qt/make :QWidget {:layout :vbox :window-title "defqobject typed events"})]
+    (reset! source (qt/make :DslEventSource {} w))
+    (reset! sink (qt/make :DslEventSink {} w))
+    (reset! output (qt/make :QLabel {:text "Waiting for a message"} w))
+    (let [button (qt/make :QPushButton {:text "Emit message(QString,bool)"} w)]
+      (qt/on! @source :message #'forward!)
+      (qt/on! @sink :last-message-changed #'display!)
+      (qt/on! button :clicked #'send!))
+    (qt/show! w)
+    w))
+
+(defn -main [& _] (qt/run! ui {:nrepl? true}))

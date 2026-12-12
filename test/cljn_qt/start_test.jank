@@ -1,0 +1,29 @@
+(ns cljn-qt.start-test
+  (:require [cljn-qt.core :as qt])
+  (:include "unistd.h"))
+
+(defn message [f]
+  (try (f) nil (catch cpp/jank.runtime.object_ref e (ex-message e))))
+
+(defn -main [& _]
+  (qt/start!)
+  (let [label (qt/make :QLabel {:text "start"})]
+    (qt/show! label)
+    (let [result @(future
+                    (dotimes [i 1000]
+                      (qt/set! label :text (str i))
+                      (assert (= (str i) (qt/get label :text))))
+                    (qt/get label :text))]
+      (assert (= "999" result)))
+    (qt/gui #(do (qt/destroy! label) (qt/stop!))))
+  (loop [remaining 5000]
+    (when (qt/running?)
+      (assert (pos? remaining))
+      (cpp/usleep 1000)
+      (recur (dec remaining))))
+  (assert (= "cljn-qt: GUI event loop is stopped" (message #(qt/gui (fn [] :unsafe)))))
+  (assert (= "cljn-qt: start! requires a fresh process; use run! on the application thread"
+             (message qt/start!)))
+  (assert (= "cljn-qt: run! must use the application thread"
+             (message #(qt/run! (fn [])))))
+  (println "start! and 1,000 cross-thread calls passed"))

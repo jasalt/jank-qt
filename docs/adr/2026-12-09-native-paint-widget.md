@@ -10,7 +10,7 @@ A QPainter must not escape its paint event or be stored in jank state.
 
 ## Decision
 
-Add a fixed public-API QWidget subclass in jank-qt.paint. Its paintEvent
+Add a fixed public-API QWidget subclass in cljn-qt.paint. Its paintEvent
 creates a stack QPainter, publishes it to a few C++ drawing primitives
 (fill, polyline) for the duration of the event, and calls jank. The
 per-instance handler, held in object state, returns a display list,

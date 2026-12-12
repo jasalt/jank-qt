@@ -1,17 +1,19 @@
-# jank-qt
+# cljn-qt
 
-Qt 6 Widgets for [jank](https://jank-lang.org), built for the REPL. Objects
-are integer handles, properties and signals are kebab-case keywords, values
-are plain data, handlers can be replaced, and object calls made from other
-threads run on the GUI thread while its event loop runs. Optional layers on
-top add declarative UI, custom painting, list models, class definitions and
-typed C++ access.
+Qt 6 Widgets for [ClojureNative](https://jank-lang.org) (formerly jank),
+built for the REPL. Objects are integer handles, properties and signals are
+kebab-case keywords, values are plain data, handlers can be replaced, and
+object calls made from other threads run on the GUI thread while its event
+loop runs. Optional layers on top add declarative UI, custom painting, list
+models, class definitions and typed C++ access.
 
-The repository is [jasalt/cljn-qt](https://github.com/jasalt/cljn-qt); the
-library's namespaces are `jank-qt.*`.
+Formerly jank-qt: namespaces are now `cljn-qt.*` and headers `cljn_qt/*.hpp`.
+The tooling and sources still use the `jank` binary and `.jank` files, which
+ClojureNative keeps supporting during its
+[rename](https://jank-lang.org/blog/2026-12-11-clojurenative/).
 
 ```clojure
-(require '[jank-qt.core :as qt] '[jank-qt.ui :as ui])
+(require '[cljn-qt.core :as qt] '[cljn-qt.ui :as ui])
 
 (def win (qt/make :QWidget {:window-title "Hello" :layout :vbox}))
 (def label (qt/make :QLabel {:text "Hello"} win))
@@ -44,7 +46,7 @@ devenv shell -- dev        # first run builds jank
 
 `./dev [example]` runs an example in JIT mode with nREPL (default: `counter`).
 Connect your editor to the printed port, open
-[`examples/jank_qt/repl_tour.jank`](examples/jank_qt/repl_tour.jank) and
+[`examples/cljn_qt/repl_tour.jank`](examples/cljn_qt/repl_tour.jank) and
 evaluate its forms in order (skip `qt/start!` when the app is already
 running). `./run <example>` builds and runs an AOT binary, and `./run-tests`
 (or `devenv shell -- test`) runs the headless test suite.
@@ -52,14 +54,14 @@ running). `./run <example>` builds and runs an AOT binary, and `./run-tests`
 Without devenv, install jank, Qt 6 Widgets development files, `pkg-config`, a
 C++ toolchain and, for a Nix jank on a non-Nix host, `patchelf`.
 
-To use jank-qt from your own project, see
+To use cljn-qt from your own project, see
 [using it as a library](docs/using-as-a-library.md).
 
 ## Examples
 
 | `./dev …` | Shows |
 |---|---|
-| `counter` | The minimal app ([source](examples/jank_qt/counter.jank)) |
+| `counter` | The minimal app ([source](examples/cljn_qt/counter.jank)) |
 | `model-demo` | Editable `QListView` backed by a jank list model |
 | `qobject-demo`, `qobject-events` | QObject classes with properties, signals and slots via `defqobject` |
 | `moc-demo` | The same through raw C++ and moc, run during macro expansion |
@@ -67,7 +69,7 @@ To use jank-qt from your own project, see
 | `pyside-style-demo` | Sketch recorder: event hooks, keyed handlers, object state, painting (needs Qt private headers) |
 | `dbus-monitor` | Live D-Bus signal viewer ([guide](docs/dbus-monitor.md)) |
 
-Sources are in [`examples/jank_qt`](examples/jank_qt); every example also
+Sources are in [`examples/cljn_qt`](examples/cljn_qt); every example also
 runs standalone with `./run`.
 
 ## Documentation
@@ -76,7 +78,7 @@ API guides in [`docs/qt-api`](docs/qt-api):
 
 - [Core](docs/qt-api/core.md): objects, properties, signals, events, values, threading and error rules
 - [Declarative UI](docs/qt-api/ui.md): `ui/build` and `ui/mount!`
-- [Threads and tasks](docs/qt-api/threads.md): Qt's threading rules and `jank-qt.task`
+- [Threads and tasks](docs/qt-api/threads.md): Qt's threading rules and `cljn-qt.task`
 - [Paint widgets](docs/qt-api/paint.md) and [list models](docs/qt-api/model.md)
 - [Native Qt API](docs/qt-api/native.md) through `cpp/` interop, and [native resources](docs/qt-api/resource.md) (images, byte arrays)
 - Defining classes: [`defclass`](docs/qt-api/class.md) (choose a backend), [`defwidget`](docs/qt-api/widget.md) (virtual overrides), [`defqobject`](docs/qt-api/defqobject.md), [raw moc](docs/qt-api/moc.md), [runtime classes](docs/qt-api/dynamic.md)
@@ -90,7 +92,7 @@ Background:
 ## Limits
 
 Widgets classes are a whitelist (`JQT_CLASSES` in
-[`src/jank_qt/kernel.hpp`](src/jank_qt/kernel.hpp)), extended by the class
+[`src/cljn_qt/kernel.hpp`](src/cljn_qt/kernel.hpp)), extended by the class
 definition macros. No QML. One `QApplication` per process. C++ header changes
 need a rebuild. AOT binaries have no nREPL. Details in the
 [core guide](docs/qt-api/core.md#limits).

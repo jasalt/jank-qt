@@ -1,11 +1,11 @@
 # List models
 
-`jank-qt.model` implements the virtual methods of a native `QAbstractListModel`
+`cljn-qt.model` implements the virtual methods of a native `QAbstractListModel`
 in jank. It uses public Qt APIs: no moc, private headers, or dynamic metadata.
 Run `./dev model-demo` (REPL) or `./run model-demo` (AOT).
 
 ```clojure
-(require '[jank-qt.core :as qt] '[jank-qt.model :as model])
+(require '[cljn-qt.core :as qt] '[cljn-qt.model :as model])
 (defn rows [id] (count (qt/state id :items [])))
 (defn cell [id {:keys [row]} role]
   (when (= role :display) (nth (qt/state id :items []) row)))

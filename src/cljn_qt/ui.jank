@@ -1,0 +1,288 @@
+(ns cljn-qt.ui
+  "Data-driven widget trees (docs/qt-api/ui.md).
+
+   (ui/build [:QWidget {:layout :vbox}
+              [:QLabel {:text \"Name\" :id :label}]
+              [:QLineEdit {:id :name :on {:text-changed #(prn %)}}]])
+   ;=> {:root 12 :ids {:label 13 :name 14}}
+
+   A node is [class props & children]; props may be omitted. Children may be
+   nested seqs (from for/map) and nils, which are skipped.
+
+   Props are qt/set! properties, plus:
+   :id       keyword; the object id is returned under :ids
+   :key      identity among siblings for mount! (see ui.md)
+   :layout   :vbox :hbox :grid, or [:grid {:spacing n :margins [l t r b]}]
+   :on       {signal handler}: qt/on!; signal is a keyword or a signature
+             string such as \"clicked(bool)\"
+   :cell     [row column] or [row column row-span column-span] in a grid
+   :stretch  stretch factor in a parent box layout
+   build is not reactive. mount! keeps a tree in sync with a view function,
+   following docs/adr/2026-12-09-declarative-ui-reconciliation.md."
+  (:require [cljn-qt.core :as qt])
+  (:include "cljn_qt/kernel.hpp"))
+
+(def ^:private reserved #{:id :key :layout :on :cell :stretch})
+
+(defn- fail! [message data] (throw (ex-info (str "cljn-qt.ui: " message) data)))
+
+(defn- flatten-children [xs]
+  (mapcat (fn [x] (cond (nil? x) []
+                        (vector? x) [x]
+                        (seq? x) (flatten-children x)
+                        :else (fail! "child must be a node vector, a seq of nodes or nil" {:child x})))
+          xs))
+
+(defn- parse-node [node ids]
+  (when-not (and (vector? node) (keyword? (first node)))
+    (fail! "node must be [:Class props? & children]" {:node node}))
+  (let [[cls & more] node
+        [props children] (if (map? (first more)) [(first more) (rest more)] [{} more])]
+    (when-let [on (:on props)]
+      (when-not (and (map? on) (every? #(or (keyword? %) (string? %)) (keys on)) (every? ifn? (vals on)))
+        (fail! ":on must map signal keywords or signatures to functions" {:class cls :on on})))
+    (when-let [cell (:cell props)]
+      (when-not (and (vector? cell) (contains? #{2 4} (count cell)) (every? integer? cell))
+        (fail! ":cell must be [row column] or [row column row-span column-span]" {:class cls :cell cell})))
+    (when-let [layout (:layout props)]
+      (when-not (or (#{:vbox :hbox :grid} layout)
+                    (and (vector? layout) (#{:vbox :hbox :grid} (first layout))
+                         (<= (count layout) 2) (map? (get layout 1 {}))))
+        (fail! ":layout must be :vbox, :hbox, :grid or [kind {:spacing :margins}]" {:class cls :layout layout})))
+    (when-let [id (:id props)]
+      (when (contains? @ids id) (fail! "duplicate :id" {:id id}))
+      (swap! ids conj id))
+    (let [nodes (if (seq children) (mapv #(parse-node % ids) (flatten-children children)) [])]
+      (when (next nodes)
+        (let [ks (map #(get-in % [:props :key]) (filter #(contains? (:props %) :key) nodes))]
+          (when-not (= (count ks) (count (distinct ks)))
+            (fail! "duplicate :key among siblings" {:keys (vec ks)}))))
+      {:class cls :props props :children nodes})))
+
+(defn parse [node] (parse-node node (atom #{})))
+
+(defn qt-props
+  "The props passed to qt/set!."
+  [props]
+  (apply dissoc props reserved))
+
+(defn layout-kind [layout]
+  (if (vector? layout) (first layout) layout))
+
+(defn- configure-layout! [id layout]
+  (when (vector? layout)
+    (let [{:keys [spacing margins]} (get layout 1)
+          [l t r b] (cond (nil? margins) [-1 -1 -1 -1]
+                          (integer? margins) [margins margins margins margins]
+                          :else margins)]
+      (cpp/jqt.layout_config id (cpp/cast cpp/int (or spacing -1))
+                             (cpp/cast cpp/int l) (cpp/cast cpp/int t)
+                             (cpp/cast cpp/int r) (cpp/cast cpp/int b)))))
+
+(defn attach!
+  "Put child into parent's layout according to its props."
+  [parent child props]
+  (let [[row col rows cols] (:cell props)]
+    (if (and row (cpp/jqt.grid_add parent child (cpp/cast cpp/int row) (cpp/cast cpp/int col)
+                                   (cpp/cast cpp/int (or rows 1)) (cpp/cast cpp/int (or cols 1))))
+      child
+      (qt/add! parent child {:stretch (:stretch props)}))))
+
+(defn create!
+  "Create one parsed node (without children) under parent (0 for none).
+   Returns its id."
+  [{:keys [class props]} parent]
+  (let [layout (layout-kind (:layout props))
+        id (qt/make class (cond-> {} layout (assoc :layout layout)) 0)
+        complete (atom false)]
+    (try
+      (configure-layout! id (:layout props))
+      (when (pos? parent)
+        (cpp/jqt.reparent id parent)
+        (when (cpp/jqt.has_layout parent) (attach! parent id props)))
+      (qt/set! id (qt-props props))
+      ;; Under one key, so mount! re-renders replace these handlers.
+      (doseq [[signal f] (:on props)] (qt/on! id signal ::on f))
+      (reset! complete true)
+      id
+      (finally (when-not @complete (qt/destroy! id))))))
+
+(declare create-tree!)
+
+(defn build
+  "Create the widget tree described by node under parent (optional).
+   Returns {:root id :ids {id-keyword object-id}}. On error, everything
+   created so far is destroyed and the error is rethrown."
+  ([node] (build node nil))
+  ([node parent]
+   (let [tree (parse node)]
+     (qt/gui
+       #(let [ids (atom {})
+              r (create-tree! tree (or parent 0) ids)]
+          {:root (:id r) :ids @ids})))))
+
+;; --- mount!: reconciliation (see the ADR).
+;;
+;; A rendered node is {:class :props :children :id}. Updates compare the new
+;; description with the previous one, never with Qt's current values, so
+;; state the user changed (typed text, scroll, selection) survives renders
+;; that don't mention it.
+
+(defn- node-key
+  "Identity among siblings: [class key] for keyed nodes, else [class n] where
+   n counts earlier unkeyed siblings of the same class."
+  [nodes]
+  (let [counts (atom {})]
+    (mapv (fn [{:keys [class props]}]
+            (if (contains? props :key)
+              [class :key (:key props)]
+              (let [n (get @counts class 0)]
+                (swap! counts assoc class (inc n))
+                [class :pos n])))
+          nodes)))
+
+(defn- create-tree! [node parent ids]
+  (let [id (create! node parent)
+        complete (atom false)]
+    (try
+      (when-let [k (get-in node [:props :id])] (swap! ids assoc k id))
+      (let [tree (assoc node :id id :children (mapv #(create-tree! % id ids) (:children node)))]
+        (reset! complete true)
+        tree)
+      (finally (when-not @complete (qt/destroy! id))))))
+
+(defn- update-props-changed! [id old new]
+  (let [old-qt (qt-props old) new-qt (qt-props new)
+        changed (into {} (remove (fn [[k v]] (and (contains? old-qt k) (= v (get old-qt k))))) new-qt)]
+    ;; Omitted props are left as they are; nil resets (qt/set! semantics).
+    (when (seq changed) (qt/set! id changed))
+    (when (not= (:layout old) (:layout new))
+      (when (not= (layout-kind (:layout old)) (layout-kind (:layout new)))
+        (fail! "a node's layout kind can't change; give it a new :key" {:id id :old (:layout old) :new (:layout new)}))
+      (configure-layout! id (:layout new)))
+    ;; Handlers live under ::on, so renders replace them instead of
+    ;; stacking, and handlers added with qt/on! elsewhere are untouched.
+    (doseq [[signal f] (:on new)] (qt/on! id signal ::on f))
+    (doseq [signal (keys (:on old)) :when (not (contains? (:on new) signal))]
+      (qt/off! id signal ::on))))
+
+(defn- update-props! [id old new]
+  (when-not (= old new)
+    (update-props-changed! id old new)))
+
+(declare reconcile! render!)
+
+(defn- reconcile-children! [id old-children new-children ids stats]
+  (let [old-keys (node-key old-children)
+        old-by-key (zipmap old-keys old-children)
+        new-keys (node-key new-children)
+        result (mapv (fn [k node]
+                       (if-let [old (get old-by-key k)]
+                         (let [child (reconcile! old node ids stats)
+                               prev (:props old) props (:props node) cid (:id child)]
+                           ;; :cell only means something in a grid; grid_add
+                           ;; is a no-op (false) for other parents.
+                           (when (not= (:cell prev) (:cell props))
+                             (let [[row col rows cols] (or (:cell props) [0 0])]
+                               (cpp/jqt.grid_add id cid (cpp/cast cpp/int row) (cpp/cast cpp/int col)
+                                                 (cpp/cast cpp/int (or rows 1)) (cpp/cast cpp/int (or cols 1)))))
+                           (when (not= (:stretch prev) (:stretch props))
+                             (cpp/jqt.layout_stretch id cid (cpp/cast cpp/int (or (:stretch props) 0))))
+                           child)
+                         (do (swap! stats update :created inc)
+                             (create-tree! node id ids))))
+                     new-keys new-children)
+        kept (set new-keys)]
+    (doseq [[k old] old-by-key :when (not (kept k))]
+      (swap! stats update :destroyed inc)
+      ;; Out of the layout now; deletion is deferred.
+      (cpp/jqt.layout_remove id (:id old))
+      (qt/destroy! (:id old)))
+    ;; Layout order follows the description. Same keys in the same order
+    ;; means nothing moved, so skip asking Qt.
+    (when (and (not= old-keys new-keys) (cpp/jqt.has_layout id))
+      (doseq [[i child] (map-indexed vector result)
+              :let [cid (:id child) props (:props child)]
+              :when (and (nil? (:cell props)) (not= i (cpp/jqt.layout_index id cid)))]
+        (when (cpp/jqt.layout_insert id cid (cpp/cast cpp/int i) (cpp/cast cpp/int (or (:stretch props) 0)))
+          (swap! stats update :moved inc))))
+    result))
+
+(defn- reconcile!
+  "Bring rendered node old in line with parsed description new. Returns the
+   new rendered node."
+  [old new ids stats]
+  (let [id (:id old)]
+    (when-let [k (get-in new [:props :id])] (swap! ids assoc k id))
+    (update-props! id (:props old) (:props new))
+    (assoc new :id id
+               :children (if (or (seq (:children old)) (seq (:children new)))
+                           (reconcile-children! id (:children old) (:children new) ids stats)
+                           []))))
+
+(defn mount!
+  "Render (view) into parent (nil for a top-level window) and keep it in sync.
+   Watched atoms (opts :watch) schedule a re-render; changes in one event
+   loop turn cause one render. Returns a mount; see render!, ids, unmount!.
+
+   (def m (ui/mount! nil #(counter-view @state) {:watch [state]}))"
+  ([parent view] (mount! parent view {}))
+  ([parent view opts]
+   (let [m {:view view :parent (or parent 0) :watch (vec (:watch opts))
+            :tree (atom nil) :dirty (atom false) :ids (atom {}) :queued (atom false)
+            :stats (atom {:renders 0 :created 0 :destroyed 0 :moved 0})}
+         schedule (fn [_ _ old new]
+                    (when (and (not= old new) (compare-and-set! (:queued m) false true))
+                      (qt/later! 0 (fn []
+                                     (reset! (:queued m) false)
+                                     (when @(:tree m)
+                                       (try (render! m)
+                                            (catch cpp/jank.runtime.object_ref e
+                                              (when-not (qt/callback-error! e "value" (or (ex-message e) "render failed")
+                                                                            "render" 0 "render")
+                                                (throw e)))))))))]
+     (qt/gui #(let [ids (atom {})
+                    tree (create-tree! (parse (view)) (:parent m) ids)]
+                (reset! (:tree m) tree)
+                (reset! (:ids m) @ids)
+                (swap! (:stats m) update :renders inc)))
+     (doseq [a (:watch m)] (add-watch a [::mount m] schedule))
+     m)))
+
+(defn render!
+  "Re-render m now, on the GUI thread. A root of another class (or key)
+   replaces the whole tree."
+  [m]
+  (qt/gui
+    #(let [old @(:tree m)
+           new (parse ((:view m)))
+           ids (atom {})]
+       (when-not old (fail! "mount was unmounted" {}))
+       (if (and (not @(:dirty m)) (= (node-key [old]) (node-key [new])))
+         (do (reset! (:dirty m) true)
+             (reset! (:tree m) (reconcile! old new ids (:stats m))))
+         (let [tree (create-tree! new (:parent m) ids)]
+           (when (and (zero? (:parent m))
+                      (contains? (:props (qt/describe (:id old))) :visible)
+                      (qt/get (:id old) :visible)
+                      (contains? (:props (qt/describe (:id tree))) :visible))
+             (qt/show! (:id tree)))
+           (qt/destroy! (:id old))
+           (reset! (:tree m) tree)))
+       (reset! (:dirty m) false)
+       (reset! (:ids m) @ids)
+       (swap! (:stats m) update :renders inc)
+       nil)))
+
+(defn root "The root object id of m." [m] (:id @(:tree m)))
+(defn ids "{id-keyword object-id} from the latest render." [m] @(:ids m))
+(defn stats "Render, create, destroy and move counts." [m] @(:stats m))
+
+(defn unmount!
+  "Stop watching and destroy the tree."
+  [m]
+  (doseq [a (:watch m)] (remove-watch a [::mount m]))
+  (qt/gui #(when-let [t @(:tree m)]
+             (reset! (:tree m) nil)
+             (qt/destroy! (:id t))))
+  nil)

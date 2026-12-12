@@ -1,24 +1,24 @@
-# Core API (`jank-qt.core`)
+# Core API (`cljn-qt.core`)
 
 The kernel: integer object handles, kebab-case properties and signals, plain
 values, replaceable handlers and synchronous GUI-thread calls.
 
 ```clojure
-(require '[jank-qt.core :as qt])
+(require '[cljn-qt.core :as qt])
 (def win (qt/make :QWidget {:window-title "Hello" :layout :vbox}))
 (def label (qt/make :QLabel {:text "Hello"} win))
 (qt/show! win)
 (qt/set! label :text "Updated from the REPL")
 ```
 
-`examples/jank_qt/repl_tour.jank` walks through the API form by form.
+`examples/cljn_qt/repl_tour.jank` walks through the API form by form.
 
 ## Functions
 
 - Lifecycle: `start!`, `run!`, `stop!`/`quit!`, `running?`.
 - Objects: `make`, `add!`, `show!`, `destroy!`, `alive?`, `info`, `tree`, `find`, `children`.
 - Properties: `get`, `set!`, `set-quiet!`, `props`, `describe`.
-- Events: `(on-event! id :mouse-button-press f)` handles any QEvent type (kebab-case name) on any object through an event filter, before the object sees it. `f` gets a map (`:type`, plus `:x :y :button :modifiers` for mouse, `:key :text :auto-repeat :modifiers` for keys, `:width :height` for resize, `:delta-x :delta-y` for wheel); returning exactly `true` consumes the event. `off-event!` removes it. This replaces common PySide `mousePressEvent`/`keyPressEvent`/`closeEvent` overrides. To draw, use [`jank-qt.paint`](paint.md); for other virtual overrides, [`defwidget`](widget.md).
+- Events: `(on-event! id :mouse-button-press f)` handles any QEvent type (kebab-case name) on any object through an event filter, before the object sees it. `f` gets a map (`:type`, plus `:x :y :button :modifiers` for mouse, `:key :text :auto-repeat :modifiers` for keys, `:width :height` for resize, `:delta-x :delta-y` for wheel); returning exactly `true` consumes the event. `off-event!` removes it. This replaces common PySide `mousePressEvent`/`keyPressEvent`/`closeEvent` overrides. To draw, use [`cljn-qt.paint`](paint.md); for other virtual overrides, [`defwidget`](widget.md).
 - Object state: `(qt/assoc-state! id :k v)`, `(qt/swap-state! id f & args)`, `(qt/state id)` / `(qt/state id :k)` attach arbitrary jank data to any live object (like PySide's `self.attr`). Nothing is stored in Qt; state is dropped when the object is destroyed, and reading a dead object's state throws.
 - Signals: `on!`, `off!`, `handlers`. `(on! id signal f)` replaces the signal's default handler; `(on! id signal key f)` adds a handler under `key` alongside others, and `(off! id signal key)` removes just that one. Handlers run in connection order; a throwing handler is reported and the rest still run. `handlers` returns keyword keys for default (fewest-argument) overloads and exact signature strings for other overloads, so none are hidden. These keys can be passed directly to `off!`.
 - Scheduling: `later!`, `gui`, `*gui-timeout-ms*`, `on-error`.
@@ -51,7 +51,7 @@ Read-only properties (`describe` reports them as `:read-only`) read with the sam
 
 ## Threading and REPL rules
 
-Object operations (`make`, `get`, `set!`, `on!`, `gui`, …) may be called from any thread while the event loop runs: calls from outside the GUI thread are queued and waited on, up to `*gui-timeout-ms*` (default 5000). Before an application exists they run inline; once the loop has stopped, calls from other threads throw `"jank-qt: GUI event loop is stopped"`. Lifecycle functions have their own thread rules (see [below](#lifecycle-and-nrepl)): `run!` must be called on the application thread. Handlers and `later!` jobs run on the GUI thread. Do long work in a `future`, then update widgets with normal API calls or `later!`; a busy GUI thread causes callers to receive a `"GUI thread busy"` exception. `jank-qt.task` runs background work with progress, cancellation and results delivered on the GUI thread. See [threads.md](threads.md).
+Object operations (`make`, `get`, `set!`, `on!`, `gui`, …) may be called from any thread while the event loop runs: calls from outside the GUI thread are queued and waited on, up to `*gui-timeout-ms*` (default 5000). Before an application exists they run inline; once the loop has stopped, calls from other threads throw `"cljn-qt: GUI event loop is stopped"`. Lifecycle functions have their own thread rules (see [below](#lifecycle-and-nrepl)): `run!` must be called on the application thread. Handlers and `later!` jobs run on the GUI thread. Do long work in a `future`, then update widgets with normal API calls or `later!`; a busy GUI thread causes callers to receive a `"GUI thread busy"` exception. `cljn-qt.task` runs background work with progress, cancellation and results delivered on the GUI thread. See [threads.md](threads.md).
 
 Re-evaluating `on!` replaces that signal's handler (or the handler under the same key). Pass a var (`#'on-click`) when redefinition should take effect immediately. Use `defonce` for windows you do not want to recreate on every evaluation.
 
@@ -66,7 +66,7 @@ Callback exceptions go to `(@on-error e ctx)` and do not terminate the app by de
 
 ## Limits
 
-The class whitelist is the `JQT_CLASSES` X-macro in `src/jank_qt/kernel.hpp`; adding a class takes one entry and a rebuild. Classes defined with [`defqobject`](defqobject.md), [`defwidget`](widget.md) or [`dynamic/define!`](dynamic.md) are added through a runtime factory registry. There is no QML support. C++ header changes require recompilation and are not REPL-redefinable (`build.sh` clears the affected module cache).
+The class whitelist is the `JQT_CLASSES` X-macro in `src/cljn_qt/kernel.hpp`; adding a class takes one entry and a rebuild. Classes defined with [`defqobject`](defqobject.md), [`defwidget`](widget.md) or [`dynamic/define!`](dynamic.md) are added through a runtime factory registry. There is no QML support. C++ header changes require recompilation and are not REPL-redefinable (`build.sh` clears the affected module cache).
 
 ## Platform notes
 

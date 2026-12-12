@@ -1,0 +1,86 @@
+(ns cljn-qt.paint
+  "QWidget with a jank paintEvent. Handlers return drawing commands as data;
+   this namespace validates and interprets them. C++ only owns the painter."
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.widget :as widget])
+  (:include "cljn_qt/paint.hpp"))
+
+(def default-background "#ffffff")
+
+(defn- fail [msg ctx] (throw (ex-info (str "paint: " msg) ctx)))
+
+(defn- finite? [x] (and (number? x) (not (NaN? x)) (not (infinite? x))))
+
+(defn- check-color! [c ctx]
+  (when-not (and (string? c) (cpp/jqt_paint.valid_color c))
+    (fail "invalid color" (assoc ctx :color c))))
+
+(defn- check-point! [p ctx]
+  (when-not (and (sequential? p) (= 2 (count p)) (every? finite? p))
+    (fail "expected [x y] with finite numbers" (assoc ctx :point p))))
+
+(defn- check-command! [index cmd]
+  (let [ctx {:index index :command cmd}]
+    (when-not (sequential? cmd) (fail "command must be a vector" ctx))
+    (case (first cmd)
+      :background (do (when-not (= 2 (count cmd)) (fail "expected [:background color]" ctx))
+                      (check-color! (second cmd) ctx))
+      :polyline (let [[_ c width points] cmd]
+                  (when-not (= 4 (count cmd)) (fail "expected [:polyline color width points]" ctx))
+                  (check-color! c ctx)
+                  (when-not (and (finite? width) (pos? width))
+                    (fail "width must be a positive finite number" ctx))
+                  (when-not (or (nil? points) (sequential? points))
+                    (fail "points must be a sequence of [x y]" ctx))
+                  (doseq [p points] (check-point! p ctx)))
+      (fail "unknown command" ctx))))
+
+(defn validate
+  "Throw ex-info ({:index :command}) for the first malformed command;
+   otherwise return cmds. nil is an empty list."
+  [cmds]
+  (when-not (or (nil? cmds) (sequential? cmds))
+    (fail "handler must return a vector of commands" {:result cmds}))
+  (doall (map-indexed check-command! cmds))
+  cmds)
+
+(defn- draw! [cmds]
+  (cpp/jqt_paint.fill (or (last (keep (fn [[op c]] (when (= :background op) c)) cmds))
+                          default-background))
+  (doseq [[op c width points] cmds :when (= :polyline op)]
+    (cpp/jqt_paint.polyline c (cpp/cast cpp/double width) (vec (mapcat identity points)))))
+
+;; Called by the generated paintEvent while its QPainter is live. Validates
+;; the whole list before the first draw, so a bad command paints nothing.
+;; The white fill first is what a failed paint shows.
+(defn- paint! [id width height]
+  (cpp/jqt_paint.fill default-background)
+  (let [f (qt/state id :paint-handler)]
+    (when f (draw! (validate (f id width height))))
+    nil))
+
+(widget/defwidget JankPaintWidget :QWidget
+  {:paint-event #'paint!})
+
+(defn make
+  "Create a paint widget. Handler (f id width height) returns a vector of
+   [:background color] and [:polyline color width [[x y] ...]] commands.
+   Colors are Qt color strings. Background defaults to white; all strokes
+   draw over it. Pass a var for live redefinition. Do not mutate UI in paint."
+  ([f props] (make f props 0))
+  ([f props parent]
+   (when-not (ifn? f) (throw (ex-info "paint: handler must be callable" {})))
+   (qt/gui (fn []
+             (let [id (qt/make :JankPaintWidget props parent)
+                   complete? (atom false)]
+               (try
+                 (qt/assoc-state! id :paint-handler f)
+                 (reset! complete? true)
+                 id
+                 (finally (when-not @complete? (qt/destroy! id)))))))))
+
+(defn update!
+  "Schedule a repaint (Qt coalesces requests). Safe from worker threads."
+  [id]
+  (qt/gui #(cpp/jqt_paint.update id))
+  nil)

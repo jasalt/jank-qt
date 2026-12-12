@@ -1,0 +1,43 @@
+(ns cljn-qt.repl-tour
+  (:require [cljn-qt.core :as qt]))
+
+
+(qt/start!)
+(def win (qt/make :QWidget {:window-title "Scratch" :layout :vbox}))
+(def lbl (qt/make :QLabel {:text "Hello"} win))
+(qt/show! win)
+
+(qt/set! lbl :text "Hello from the REPL2")
+(qt/get lbl :text)
+(qt/set! lbl {:alignment #{:align-center} :style-sheet "font-size: 24px"})
+(qt/get lbl :alignment)
+(qt/set! win :size {:width 360 :height 200})
+
+(qt/describe :QSlider)
+(qt/set! lbl :text "x")
+
+(def btn (qt/make :QPushButton {:text "Click me"} win))
+(def n (atom 0))
+(qt/on! btn :clicked #(qt/set! lbl :text (str "Clicks: " (swap! n inc))))
+(swap! n inc)
+(qt/on! btn :clicked #(qt/set! lbl :text "replaced"))
+(defn on-click [] (qt/set! lbl :text "via var"))
+(qt/on! btn :clicked #'on-click)
+(qt/off! btn :clicked)
+
+(def s (qt/make :QSlider {:orientation :horizontal :maximum 100} win))
+(qt/on! s :value-changed #(qt/set! lbl :text (str "Value " %)))
+(qt/set! s :value 42)
+(qt/set-quiet! s :value 0)
+
+(qt/later! 1000 #(qt/set! lbl :text "a second later"))
+@(future (qt/get lbl :text))
+
+(qt/on! btn :clicked #(throw (ex-info "oops" {:why :demo})))
+(reset! qt/on-error (fn [e ctx] (println "custom:" (ex-message e) ctx)))
+
+(qt/info lbl)
+(qt/tree win)
+(qt/find win "count")
+(qt/destroy! btn)
+(qt/alive? btn)

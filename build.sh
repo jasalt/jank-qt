@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AOT compile examples/jank_qt/<name>.jank or test/jank_qt/<name>.jank.
+# AOT compile examples/cljn_qt/<name>.jank or test/cljn_qt/<name>.jank.
 set -euo pipefail
 cd "$(dirname "$0")"
 name=${1:?usage: ./build.sh <example>}
@@ -46,5 +46,5 @@ esac
 lib_flags=()
 [[ -n ${JQT_NIX_ENV:-} ]] || lib_flags=(-L /usr/lib64)
 "$JANK" -O"$OPT" "${flags[@]}" -I src "${lib_flags[@]}" \
-  --module-path "src:examples:test:bench" compile "jank-qt.$name" --name "$name"
+  --module-path "src:examples:test:bench" compile "cljn-qt.$name" --name "$name"
 echo "built target/$name"

@@ -1,11 +1,11 @@
 # Generated overrides: `defwidget`
 
-`jank-qt.widget/defwidget` generates a C++ subclass whose virtual functions
+`cljn-qt.widget/defwidget` generates a C++ subclass whose virtual functions
 call jank. It uses only public Qt headers and works in both JIT and AOT builds.
-`jank-qt.paint` and `jank-qt.model` are built on it.
+`cljn-qt.paint` and `cljn-qt.model` are built on it.
 
 ```clojure
-(require '[jank-qt.core :as qt] '[jank-qt.widget :as w])
+(require '[cljn-qt.core :as qt] '[cljn-qt.widget :as w])
 
 (defn press! [id e] (println "pressed at" (:x e) (:y e)) true)
 
@@ -25,7 +25,7 @@ prints them.
 
 | Key | Bases | Handler | Fallback |
 |-----|-------|---------|----------|
-| `:paint-event` | QWidget | `(fn [id w h])`; draw with `jank-qt.paint` primitives | base |
+| `:paint-event` | QWidget | `(fn [id w h])`; draw with `cljn-qt.paint` primitives | base |
 | `:mouse-press-event`, `:mouse-release-event`, `:mouse-move-event`, `:key-press-event` | QWidget | `(fn [id event])` | base |
 | `:resize-event` | QWidget | `(fn [id event])`; the base runs first | — |
 | `:close-event` | QWidget | `(fn [id event])`; `false` vetoes | base |
@@ -39,7 +39,7 @@ prints them.
 Event maps have the same shape as in `qt/on-event!`. Model indexes are
 `{:row :column :model id}`. An event handler that returns anything except
 `:default` or `false` accepts the event. For list models, use
-`jank-qt.model`'s notification functions (`insert!`, `changed!`, …); they
+`cljn-qt.model`'s notification functions (`insert!`, `changed!`, …); they
 work with any generated list model.
 
 ## Fallback policy

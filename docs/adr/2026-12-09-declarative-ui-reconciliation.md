@@ -71,7 +71,7 @@ of a prop's "unset" value, so these semantics are explicit.
 
 ### Handlers
 
-- `:on` handlers are installed with `qt/on!` under the key `:jank-qt.ui/on`.
+- `:on` handlers are installed with `qt/on!` under the key `:cljn-qt.ui/on`.
   A render replaces them, so they never stack. Signals dropped from `:on` are
   disconnected.
 - Handlers added with `qt/on!` under other keys are left alone.

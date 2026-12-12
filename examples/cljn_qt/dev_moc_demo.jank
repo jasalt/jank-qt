@@ -1,0 +1,6 @@
+(ns cljn-qt.dev-moc-demo
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.moc-demo :as demo]
+            [jank.nrepl.server.core :as nrepl]))
+(reset! qt/nrepl-start nrepl/background-main)
+(defn -main [& args] (apply demo/-main args))

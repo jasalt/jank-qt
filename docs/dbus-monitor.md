@@ -5,14 +5,14 @@ session-bus signal viewer with nREPL, filtering, pause/clear controls and a
 **Send demo signal** button. It needs Qt6DBus and Qt's `moc` (provided by Qt
 base in devenv). The bridge is separate from the Widgets kernel. Its receiver
 is declared with [`moc/raw`](qt-api/moc.md) directly in
-`examples/jank_qt/dbus_monitor.jank`; no generated header or separate moc
+`examples/cljn_qt/dbus_monitor.jank`; no generated header or separate moc
 build step is needed.
 
 With `./dev dbus-monitor` (JIT; the AOT binary from `./run` has no nREPL),
 connect to the printed nREPL port and evaluate forms individually:
 
 ```clojure
-(require '[jank-qt.dbus-monitor :as monitor])
+(require '[cljn-qt.dbus-monitor :as monitor])
 (monitor/ping!)
 (take-last 3 @monitor/events)
 (monitor/filter-changed! "org.freedesktop")
@@ -29,7 +29,7 @@ connect to the printed nREPL port and evaluate forms individually:
 ```
 
 Redefine `format-event`, `filter-changed!` or `receive!` in the
-`jank-qt.dbus-monitor` namespace for live development.
+`cljn-qt.dbus-monitor` namespace for live development.
 
 ## Behaviour and limits
 
@@ -38,7 +38,7 @@ Redefine `format-event`, `filter-changed!` or `receive!` in the
 - It subscribes to **broadcast signals on selected interfaces**, not private
   method calls/replies, and does not use privileged `BecomeMonitor`.
 - Default interfaces: `org.freedesktop.DBus`, `org.freedesktop.DBus.Properties`,
-  `org.freedesktop.Notifications` and `org.jankqt.Demo`. QtDBus rejects an
+  `org.freedesktop.Notifications` and `org.cljnqt.Demo`. QtDBus rejects an
   all-wildcard subscription; add interfaces through `monitor/interfaces` and
   call `start!` again. The status line shows subscription state or startup
   errors.

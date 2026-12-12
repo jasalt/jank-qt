@@ -1,0 +1,342 @@
+(ns cljn-qt.dynamic-test
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.class :as cls]
+            [cljn-qt.dynamic :as d]
+            [cljn-qt.dynamic-demo :as demo]))
+
+(defonce received (atom nil))
+(defn receive! [self & args] (reset! received [self (vec args)]))
+(defn echo [_ s b x n] (str s "/" b "/" x "/" n))
+(defn half [_ x] (/ x 2.0))
+(defn boom [_] (throw (ex-info "handler boom" {})))
+(defn wrong [_] "not an int")
+(defn rejects? [f] (try (f) false (catch :default _ true)))
+
+(defn validation-tests []
+  (doseq [spec [{:bogus []}
+                {:signals [{:name "x" :params [:unknown]}]}
+                {:signals [{:name "bad name"}]}
+                {:slots [{:name "s" :handler 'unqualified}]}
+                {:slots [{:name "s" :handler 'a/b :result :hashmap}]}
+                {:properties [{:name "p" :type :int :default "x"}]}
+                {:properties [{:name "p" :type :int :default 2147483648}]}
+                {:properties [{:name "p" :type :int :notify "n"}]
+                 :signals [{:name "n" :params [:string]}]}
+                {:signals [{:name "same"}] :slots [{:name "same" :handler 'a/b}]}
+                ;; inherited QObject member names
+                {:signals [{:name "destroyed"}]}
+                {:properties [{:name "objectName" :type :string}]}]]
+    (assert (rejects? #(d/define! "Bad" spec)) (pr-str spec)))
+  (assert (rejects? #(d/define! "QBad" {})))
+  (assert (nil? (d/class-of "Bad"))))
+
+(defn property-tests [w]
+  (let [cls (d/define! "RuntimeProps"
+              {:properties [{:name "title" :type :string :default "hello"}
+                            {:name "ratio" :type :double :default 1.5}
+                            {:name "enabled" :type :bool}
+                            {:name "count" :type :int :notify "tick"}]
+               :signals [{:name "tick"}]})
+        o (qt/make cls {:ratio 2.5} w)
+        titles (atom []) ticks (atom 0)]
+    (assert (= {:title :string :ratio :real :enabled :bool :count :int}
+               (select-keys (:props (qt/describe o)) [:title :ratio :enabled :count])))
+    (assert (= ["hello" 2.5 false 0]
+               (mapv #(qt/get o %) [:title :ratio :enabled :count])))
+    (qt/on! o :title-changed #(swap! titles conj %))
+    (qt/on! o :tick #(swap! ticks inc))
+    (qt/set! o :title "λ")
+    (qt/set! o :title "λ") ; equal: no NOTIFY
+    (qt/set-quiet! o :title "quiet")
+    (assert (= ["λ"] @titles))
+    (assert (= "quiet" (qt/get o :title)))
+    (qt/set! o :title nil) ; reset to default
+    (assert (= ["λ" "hello"] @titles))
+    (qt/set! o :count 3)
+    (assert (= 1 @ticks))
+    (assert (rejects? #(qt/set! o :count "three")))
+    (assert (= 3 (qt/get o :count)))
+    ;; Inherited QObject properties keep working.
+    (qt/set! o :object-name "props")
+    (assert (= o (qt/find w "props")))))
+
+(defn method-tests [w]
+  (let [cls (d/define! "RuntimeTypes"
+              {:signals [{:name "payload" :params [:string :bool :double :int]}]
+               :slots [{:name "receive" :params [:string :bool :double :int]
+                        :handler #'receive!}
+                       {:name "fail" :handler #'boom}]
+               :methods [{:name "echo" :params [:string :bool :double :int]
+                          :result :string :handler #'echo}
+                         {:name "half" :params [:int] :result :double
+                          :handler 'cljn-qt.dynamic-test/half}
+                         {:name "wrong" :result :int :handler #'wrong}]})
+        o (qt/make cls {} w)
+        values (atom nil)]
+    (qt/on! o :payload (fn [& args] (reset! values (vec args))))
+    (d/emit! o "payload(QString,bool,double,int)" "λ" true 2.5 4)
+    (assert (= ["λ" true 2.5 4] @values))
+    (assert (nil? (d/invoke! o "receive(QString,bool,double,int)" "slot" false 3.5 5)))
+    (assert (= [o ["slot" false 3.5 5]] @received))
+    (assert (= "s/true/1.5/2" (d/invoke! o "echo(QString,bool,double,int)" "s" true 1.5 2)))
+    (assert (= 3.5 (d/invoke! o "half(int)" 7)))
+    (assert (= 3.5 (d/invoke! o :half 7)))
+    (assert (rejects? #(d/invoke! o :no-such-method)))
+    (assert (rejects? #(d/invoke! o "half(int)" "seven")))
+    (assert (rejects? #(d/invoke! o "missing()")))
+    (assert (rejects? #(d/emit! o "receive(QString,bool,double,int)" "x" true 1 2)))
+    (let [errors (atom []) reporter @qt/on-error]
+      (try
+        (reset! qt/on-error (fn [e ctx] (swap! errors conj [(ex-message e) (:id ctx)])))
+        (d/invoke! o "fail()")
+        (assert (= [["handler boom" o]] @errors))
+        ;; Wrong handler result: reported, caller gets the type default.
+        (assert (= 0 (d/invoke! o "wrong()")))
+        (assert (= 2 (count @errors)))
+        (finally (reset! qt/on-error reporter))))
+    (qt/off! o :payload)
+    (d/emit! o "payload(QString,bool,double,int)" "ignored" false 0 0)
+    (assert (= ["λ" true 2.5 4] @values))))
+
+(defn pick [_ m k] (get m k))
+(defn owner-of [_ o] o)
+
+(defn value-type-tests [w]
+  (let [cls (d/define! "RuntimeValues"
+              {:properties [{:name "anything" :type :variant}
+                            {:name "items" :type :list :default [1 "two"]}
+                            {:name "options" :type :map :default {:a 1}}
+                            {:name "target" :type :object}]
+               :signals [{:name "sent" :params [:variant :list :map :object]}]
+               :methods [{:name "pick" :params [:map :string] :result :variant
+                          :handler #'pick}
+                         {:name "ownerOf" :params [:object] :result :object
+                          :handler #'owner-of}]})
+        o (qt/make cls {} w)
+        other (qt/make :QLabel {:text "target"} w)
+        seen (atom nil) targets (atom [])]
+    (assert (= {:anything :variant :items :list :options :map :target :object}
+               (select-keys (:props (qt/describe o)) [:anything :items :options :target])))
+    (assert (= [nil [1 "two"] {"a" 1} nil]
+               (mapv #(qt/get o %) [:anything :items :options :target])))
+    ;; Keyword map keys become strings: QVariantMap keys are QString.
+    (qt/set! o {:anything 42 :items [true 2.5 [3]] :options {:x {:y "z"}}})
+    (assert (= 42 (qt/get o :anything)))
+    (qt/set! o :anything "text")
+    (assert (= "text" (qt/get o :anything)))
+    (qt/set! o :anything {:nested [1 2]})
+    (assert (= {"nested" [1 2]} (qt/get o :anything)))
+    (assert (= [true 2.5 [3]] (qt/get o :items)))
+    (assert (= {"x" {"y" "z"}} (qt/get o :options)))
+    (assert (rejects? #(qt/set! o :items {:not "a list"})))
+    (assert (rejects? #(qt/set! o :options [1])))
+    ;; Values Qt can't represent pass through unchanged (E2).
+    (let [a (atom 1)]
+      (qt/set! o :anything a)
+      (assert (identical? a (qt/get o :anything))))
+    ;; QObject* properties use handles and clear when the target dies.
+    (qt/on! o :target-changed #(swap! targets conj %))
+    (qt/set! o :target other)
+    (assert (= other (qt/get o :target)))
+    (assert (rejects? #(qt/set! o :target "label")))
+    (assert (rejects? #(qt/set! o :target 999999)))
+    (qt/on! o :sent (fn [& args] (reset! seen (vec args))))
+    (d/emit! o "sent(QVariant,QVariantList,QVariantMap,QObject*)" 1.5 [:k] {"m" nil} other)
+    (assert (= [1.5 ["k"] {"m" nil} other] @seen))
+    (d/emit! o "sent(QVariant,QVariantList,QVariantMap,QObject*)" nil '(1 2) {} nil)
+    (assert (= [nil [1 2] {} nil] @seen))
+    (assert (= 7 (d/invoke! o "pick(QVariantMap,QString)" {"a" 7} "a")))
+    (assert (nil? (d/invoke! o "pick(QVariantMap,QString)" {} "missing")))
+    (assert (= other (d/invoke! o "ownerOf(QObject*)" other)))
+    (qt/set! o :target nil)
+    (assert (nil? (qt/get o :target)))
+    (qt/set! o :target other)
+    {:object o :other other :targets targets}))
+
+(defn version-tests [w]
+  (let [v1 (d/define! "Versioned" {:properties [{:name "a" :type :int :default 1}]})
+        old (qt/make v1 {} w)]
+    (assert (= :Versioned v1 (d/define! "Versioned" {:properties [{:name "a" :type :int :default 1}]})))
+    (assert (rejects? #(d/define! "Versioned" {:properties [{:name "b" :type :int}]})))
+    (let [v2 (d/define! "Versioned" {:properties [{:name "a" :type :int :default 1}
+                                                   {:name "b" :type :string :default "new"}]}
+               {:on-change :version})
+          new (qt/make v2 {} w)]
+      (assert (= :Versioned_2 v2 (d/class-of "Versioned")))
+      (assert (= "new" (qt/get new :b)))
+      ;; The existing instance keeps its immutable metadata.
+      (assert (= "Versioned" (:class (qt/info old))))
+      (assert (= 1 (qt/get old :a)))
+      (assert (rejects? #(qt/get old :b))))))
+
+(defn base-step! [self] (qt/set! self :count (inc (qt/get self :count))))
+(defn base-label [self] (str "count " (qt/get self :count)))
+(defn child-step! [self]
+  ((d/super :InheritChild "step()") self)
+  ((d/super :InheritChild :step) self))     ; keyword form
+(defn child-label [self] (str "child " ((d/super :InheritChild "label()") self)))
+(defn child-reset! [self]
+  (qt/set! self :count 0)
+  (d/emit! self :done)
+  (d/emit! self "resetTo(int)" 0))
+
+(defn inheritance-tests [w]
+  (let [base (d/define! "InheritBase"
+               {:properties [{:name "count" :type :int}]
+                :signals [{:name "done"}]
+                :slots [{:name "step" :handler #'base-step!}]
+                :methods [{:name "label" :result :string :handler #'base-label}]})
+        child (d/define! "InheritChild"
+                {:extends "InheritBase"
+                 :properties [{:name "tag" :type :string :default "c"}]
+                 :signals [{:name "resetTo" :params [:int]}]
+                 :slots [{:name "reset" :handler #'child-reset!}]
+                 :overrides [{:name "step" :handler #'child-step!}
+                             {:name "label" :handler #'child-label}]})
+        b (qt/make base {} w)
+        o (qt/make child {:count 5} w)
+        counts (atom []) done (atom 0) resets (atom []) tags (atom [])]
+    (assert (= :InheritBase (d/superclass child)))
+    (assert (nil? (d/superclass base)))
+    ;; Inherited properties and signals are visible to introspection.
+    (assert (= {:count :int :tag :string} (select-keys (:props (qt/describe o)) [:count :tag])))
+    (assert (contains? (:signals (qt/describe o)) :count-changed))
+    (assert (d/instance-of? o :InheritBase))
+    (assert (d/instance-of? o :InheritChild))
+    (assert (d/instance-of? o :QObject))
+    (assert (not (d/instance-of? b :InheritChild)))
+    ;; Inherited NOTIFY and signals fire on subclass instances.
+    (qt/on! o :count-changed #(swap! counts conj %))
+    (qt/on! o :done #(swap! done inc))
+    (qt/on! o :reset-to #(swap! resets conj %))
+    (qt/on! o :tag-changed #(swap! tags conj %))
+    ;; Overridden slot calls super twice; the base instance is unaffected.
+    (d/invoke! o "step()")
+    (assert (= 7 (qt/get o :count)))
+    (assert (= [6 7] @counts))
+    (d/invoke! b "step()")
+    (assert (= 1 (qt/get b :count)))
+    (assert (= "child count 7" (d/invoke! o "label()")))
+    (assert (= "count 1" (d/invoke! b "label()")))
+    (d/invoke! o "reset()")
+    (assert (= [0 1 [0]] [(qt/get o :count) @done @resets]))
+    (assert (rejects? #(d/invoke! b "reset()")))
+    ;; The subclass's own property NOTIFY still fires.
+    (qt/set! o :tag "x")
+    (assert (= ["x"] @tags))
+    ;; Invalid inheritance.
+    (doseq [spec [{:extends "Missing"}
+                  {:extends :QWidget}
+                  {:extends "InheritBase" :properties [{:name "count" :type :int}]}
+                  {:extends "InheritBase" :signals [{:name "done"}]}
+                  {:extends "InheritBase" :slots [{:name "step" :handler #'child-step!}]}
+                  {:extends "InheritBase" :overrides [{:name "missing" :handler #'child-step!}]}
+                  {:extends "InheritBase" :overrides [{:name "done" :handler #'child-step!}]}
+                  {:extends "InheritBase" :overrides [{:name "step" :params [:int] :handler #'child-step!}]}
+                  {:overrides [{:name "step" :handler #'child-step!}]}]]
+      (assert (rejects? #(d/define! "BadChild" spec)) (pr-str spec)))
+    (assert (nil? (d/class-of "BadChild")))
+    (assert (rejects? #(d/super :InheritBase "step()")))
+    (assert (rejects? #(d/super :InheritBase :step)))
+    ;; Identical repeat is idempotent; a new base version is a shape change.
+    (assert (= child (d/define! "InheritChild"
+                       {:extends "InheritBase"
+                        :properties [{:name "tag" :type :string :default "c"}]
+                        :signals [{:name "resetTo" :params [:int]}]
+                        :slots [{:name "reset" :handler #'child-reset!}]
+                        :overrides [{:name "step" :handler #'child-step!}
+                                    {:name "label" :handler #'child-label}]})))
+    ;; Grandchild: chain of three, overriding again.
+    (let [gc (d/define! "InheritGrandchild" {:extends child})
+          g (qt/make gc {} w)]
+      (d/invoke! g "step()")
+      (assert (= 2 (qt/get g :count)))
+      (assert (= "child count 2" (d/invoke! g "label()")))
+      (assert (d/instance-of? g :InheritBase)))))
+
+(defonce failures (atom 0))
+(defn- checked
+  "Run f; a failure is counted and stops Qt so -main reports it, not a hang."
+  [f]
+  (try (f)
+       ;; jank's catch :default does not bind the exception; catch both kinds.
+       (catch cpp/jank.runtime.object_ref e
+         (swap! failures inc)
+         (println "dynamic test failed:" (or (ex-message e) (pr-str e)) (pr-str (ex-data e)))
+         (qt/stop!))
+       (catch cpp/std.exception e
+         (swap! failures inc)
+         (println "dynamic test failed:" (cpp/.what e))
+         (qt/stop!))
+       (catch cpp/jank.error_ref _
+         (swap! failures inc)
+         (println "dynamic test failed: jank runtime error")
+         (qt/stop!))))
+
+(defn- demo-tests []
+  (let [c @demo/counter]
+    (assert (= :RuntimeCounter (d/define! "RuntimeCounter" demo/spec)))
+    (assert (rejects? #(d/define! "RuntimeCounter" {})))
+    (assert (= "RuntimeCounter" (:class (qt/info c))))
+    (demo/advance!)
+    (assert (= 1 (qt/get c :value)))
+    (assert (= [1] (demo/history)))
+    (assert (= "Runtime property: 1, scaled(10): 10" (qt/get @demo/label :text)))
+    (let [old @#'demo/advance-counter!]
+      (try
+        (alter-var-root #'demo/advance-counter!
+          (fn [_] (fn [self] (qt/set! self :value 99))))
+        (demo/advance!)
+        (assert (= "Runtime property: 99, scaled(10): 990" (qt/get @demo/label :text)))
+        (finally (alter-var-root #'demo/advance-counter! (fn [_] old)))))))
+
+(defn scaled [_ n] (* 3 n))
+
+;; defclass :runtime expands to define! at run time, so it runs inside run!.
+(defn- class-spec-tests [w]
+  (let [k (cls/defclass SpecRuntime
+            {:backend :runtime
+             :properties [{:name "data" :type :map :default {:a 1}}]
+             :methods [{:name "scaled" :params [:int] :result :int :handler #'scaled}]})
+        o (qt/make k {} w)]
+    (assert (= :SpecRuntime k))
+    (assert (= {"a" 1} (qt/get o :data)))   ; QVariantMap keys are strings
+    (assert (= 21 (d/invoke! o "scaled(int)" 7)))
+    ;; A changed shape with :on-change :version makes a new class version.
+    (let [k2 (cls/defclass SpecRuntime
+               {:backend :runtime :on-change :version
+                :properties [{:name "data" :type :map :default {:a 1}}
+                             {:name "extra" :type :int}]
+                :methods [{:name "scaled" :params [:int] :result :int :handler #'scaled}]})]
+      (assert (= :SpecRuntime_2 k2) (pr-str k2))
+      (assert (= 0 (qt/get (qt/make k2 {} w) :extra))))))
+
+(defn- all-tests [passed]
+  (let [w (demo/ui) c @demo/counter]
+    (demo-tests)
+    (property-tests w)
+    (method-tests w)
+    (version-tests w)
+    (inheritance-tests w)
+    (class-spec-tests w)
+    (let [{:keys [object other targets]} (value-type-tests w)]
+      (qt/destroy! other)
+      (qt/later! 0 (fn []
+                     (checked (fn []
+                                (assert (nil? (qt/get object :target)))
+                                (assert (= [other nil other nil] @targets)))))))
+    (qt/destroy! w)
+    (qt/later! 0 (fn []
+                   (checked (fn []
+                              (assert (not (qt/alive? c)))
+                              (reset! passed true)
+                              (qt/stop!)))))))
+
+(defn -main [& _]
+  (validation-tests)
+  (let [passed (atom false)]
+    ;; :print so on-error tests observe handler errors.
+    (qt/run! (fn [] (checked #(all-tests passed))) {:on-error :print})
+    (assert (zero? @failures))
+    (assert @passed)
+    (println "dynamic moc-free properties, signals, methods and versions passed")))

@@ -1,4 +1,4 @@
-# jank issues found in jank-qt
+# jank issues found in cljn-qt
 
 Bugs and gaps in jank itself, each with a minimal reproduction that needs no
 Qt. They are candidates for upstream reports. [jank-gotchas.md](jank-gotchas.md)
@@ -50,7 +50,7 @@ note: ... no known conversion from 'oref<jank::runtime::obj::jit_variadic_closur
 The `let`'s result variable seems to be typed as `oref<jit_closure>`, which
 can't hold the `jit_variadic_closure` a `& args` fn produces.
 
-Seen in jank-qt as `{:on {:clicked (let [k @n] (fn [& _] …))}}` in a view
+Seen in cljn-qt as `{:on {:clicked (let [k @n] (fn [& _] …))}}` in a view
 function. **Workaround:** give the closure a fixed arity, or bind the `fn` to a
 local before returning it.
 

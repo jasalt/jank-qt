@@ -1,13 +1,13 @@
 # Native resources
 
-`jank-qt.resource` holds Qt values that are not converted to jank data:
+`cljn-qt.resource` holds Qt values that are not converted to jank data:
 images and byte arrays. A *handle* owns a copy of the value. The value is
 freed when the handle is garbage-collected, or earlier with `release!`.
 Handles are plain values: they have no id, are not QObjects and don't need
 the GUI thread.
 
 ```clojure
-(require '[jank-qt.resource :as r])
+(require '[cljn-qt.resource :as r])
 
 (def img (r/image 64 64 "#336699"))   ; ARGB, filled
 (r/image-size img)                    ; => {:width 64 :height 64}

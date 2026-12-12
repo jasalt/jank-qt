@@ -1,0 +1,209 @@
+(ns cljn-qt.widget
+  "Generated native subclasses with jank virtual overrides (defwidget).
+   A curated registry describes each supported virtual function: its C++
+   signature, how arguments and the result convert, and its fallback.
+   Public Qt headers only; works in JIT and AOT."
+  (:require [clojure.string :as str]
+            [cljn-qt.core :as qt])
+  (:include "cljn_qt/widget.hpp"))
+
+;; Supported overrides. :cpp is the override; $BASE names the base class,
+;; $CLASS the quoted class name, $READY the constructed flag. Arguments to the handler
+;; come after the object id. Fallback: base implementation, or the stated
+;; safe value for pure virtuals.
+(def overrides
+  {:paint-event
+   {:bases #{:QWidget}
+    :doc "(fn [id width height]) draws with cljn-qt.paint commands; :default paints the base"
+    :cpp "void paintEvent(QPaintEvent *e) override { jqt_widget::paint($READY, this, $CLASS, e, [&] { $BASE::paintEvent(e); }); }"}
+   :mouse-press-event
+   {:bases #{:QWidget}
+    :event true
+    :doc "(fn [id event]) event as qt/on-event!; false ignores, :default runs the base"
+    :cpp "void mousePressEvent(QMouseEvent *e) override { jqt_widget::event($READY, this, $CLASS, \"mouse-press-event\", e, [&] { $BASE::mousePressEvent(e); }); }"}
+   :mouse-release-event
+   {:bases #{:QWidget}
+    :event true
+    :doc "(fn [id event])"
+    :cpp "void mouseReleaseEvent(QMouseEvent *e) override { jqt_widget::event($READY, this, $CLASS, \"mouse-release-event\", e, [&] { $BASE::mouseReleaseEvent(e); }); }"}
+   :mouse-move-event
+   {:bases #{:QWidget}
+    :event true
+    :doc "(fn [id event])"
+    :cpp "void mouseMoveEvent(QMouseEvent *e) override { jqt_widget::event($READY, this, $CLASS, \"mouse-move-event\", e, [&] { $BASE::mouseMoveEvent(e); }); }"}
+   :key-press-event
+   {:bases #{:QWidget}
+    :event true
+    :doc "(fn [id event])"
+    :cpp "void keyPressEvent(QKeyEvent *e) override { jqt_widget::event($READY, this, $CLASS, \"key-press-event\", e, [&] { $BASE::keyPressEvent(e); }); }"}
+   :resize-event
+   {:bases #{:QWidget}
+    :event true
+    :doc "(fn [id event]) with :width :height :old-width :old-height"
+    :cpp "void resizeEvent(QResizeEvent *e) override { $BASE::resizeEvent(e); jqt_widget::event($READY, this, $CLASS, \"resize-event\", e, [] {}); }"}
+   :close-event
+   {:bases #{:QWidget}
+    :event true
+    :doc "(fn [id event]) false vetoes the close"
+    :cpp "void closeEvent(QCloseEvent *e) override { jqt_widget::event($READY, this, $CLASS, \"close-event\", e, [&] { $BASE::closeEvent(e); }); }"}
+   :size-hint
+   {:bases #{:QWidget}
+    :doc "(fn [id]) {:width :height}; nil or :default uses the base"
+    :cpp "QSize sizeHint() const override { return jqt_widget::value<QSize>($READY, this, $CLASS, \"size-hint\", [&] { return $BASE::sizeHint(); }); }"}
+   :minimum-size-hint
+   {:bases #{:QWidget}
+    :doc "(fn [id]) {:width :height}"
+    :cpp "QSize minimumSizeHint() const override { return jqt_widget::value<QSize>($READY, this, $CLASS, \"minimum-size-hint\", [&] { return $BASE::minimumSizeHint(); }); }"}
+   :row-count
+   {:bases #{:QAbstractListModel}
+    :required true
+    :doc "(fn [id]) non-negative integer; pure virtual: 0 when it fails"
+    :cpp "int rowCount(QModelIndex const &parent = {}) const override { return parent.isValid() ? 0 : jqt_widget::count($READY, this, $CLASS, \"row-count\"); }"}
+   :data
+   {:bases #{:QAbstractListModel}
+    :required true
+    :doc "(fn [id index role-number]) value; pure virtual: invalid QVariant when it fails"
+    :cpp "QVariant data(QModelIndex const &i, int role = Qt::DisplayRole) const override { if(!i.isValid() || i.model() != this) return {}; return jqt_widget::variant($READY, this, $CLASS, \"data\", jqt::model_index(i), role); }"}
+   :set-data
+   {:bases #{:QAbstractListModel}
+    :doc "(fn [id index role-number value]) truthy when changed; emits dataChanged"
+    :cpp "bool setData(QModelIndex const &i, QVariant const &v, int role = Qt::EditRole) override { return jqt_widget::set_data($READY, this, $CLASS, i, v, role); }"}
+   :flags
+   {:bases #{:QAbstractListModel}
+    :doc "(fn [id index]) integer Qt::ItemFlags mask; nil for enabled | selectable"
+    :cpp "Qt::ItemFlags flags(QModelIndex const &i) const override { return jqt_widget::flags($READY, this, $CLASS, i); }"}
+   :role-names
+   {:bases #{:QAbstractListModel}
+    :doc "(fn [id]) {\"name\" role-number}, merged over Qt's standard roles"
+    :cpp "QHash<int, QByteArray> roleNames() const override { return jqt_widget::role_names($READY, this, $CLASS); }"}})
+
+;; :cpp is the C++ class actually derived from (list models get public
+;; change-notification helpers).
+(def ^:private base-classes
+  {:QWidget {:header "QWidget" :cpp "QWidget"}
+   :QAbstractListModel {:header "QAbstractListModel" :cpp "jqt_widget::list_base"}})
+
+(defonce ^:private handlers (atom {}))  ; class name -> {override-key handler}
+
+(defn dispatch!
+  "Called by generated overrides. Resolves the handler on every call, so
+   vars and redefinitions are live. Event overrides pass the type and flat
+   event data, turned into a qt/on-event! style map here."
+  [cls k id & args]
+  (let [k (keyword k)]
+    (if-let [f (get-in @handlers [cls k])]
+      (if (:event (overrides k))
+        (f id (qt/event-map (first args) (second args)))
+        (apply f id args))
+      :default)))
+
+(defn- fail [msg data] (throw (ex-info (str "cljn-qt.widget: " msg) data)))
+
+(defn- check-spec! [cls base specs]
+  (when-not (re-matches #"[A-Za-z_][A-Za-z0-9_]*" (name cls))
+    (fail "class name must be a C++ identifier" {:class cls}))
+  (when-not (contains? base-classes base)
+    (fail (str "unsupported base " base) {:class cls :base base :supported (set (keys base-classes))}))
+  (when-not (map? specs) (fail "overrides must be a map" {:class cls}))
+  (doseq [[k _] specs]
+    (let [o (overrides k)]
+      (when-not o
+        (fail (str "unsupported override " k) {:class cls :override k :supported (sort (keys overrides))}))
+      (when-not (contains? (:bases o) base)
+        (fail (str k " is not a virtual of " base) {:class cls :override k :base base}))))
+  (doseq [[k o] overrides :when (and (:required o) (contains? (:bases o) base))]
+    (when-not (contains? specs k)
+      (fail (str base " requires " k) {:class cls :override k}))))
+
+(defn check-overrides!
+  "Validate class name, base and override map as defwidget does. Shared with
+   moc/defqobject's (extends ...) and (override ...) declarations."
+  [cls base specs]
+  (check-spec! cls base specs))
+
+(defn base-class
+  "{:header :cpp} for a supported base keyword, or nil."
+  [base]
+  (base-classes base))
+
+(defn override-source
+  "The C++ member for override k in class cls deriving from C++ base b."
+  [cls b k]
+  (-> (:cpp (overrides k))
+      (str/replace "$BASE" b)
+      (str/replace "$READY" "jqt_ready")
+      (str/replace "$CLASS" (str "\"" (name cls) "\""))))
+
+(defn- cpp-source [cls base ks]
+  (let [c (name cls) b (:cpp (base-classes base))
+        ctor (last (str/split b #"::"))]
+    (str "#include \"cljn_qt/widget.hpp\"\n#include <" (:header (base-classes base)) ">\n"
+         "#ifndef JQT_WIDGET_" c "\n#define JQT_WIDGET_" c "\n"
+         "class " c " final : public " b " {\npublic:\n"
+         "  using " b "::" ctor ";\n"
+         "  bool jqt_ready{};\n"
+         (apply str (for [k (sort ks)] (str "  " (override-source cls b k) "\n")))
+         "};\n"
+         "namespace jqt_widget_generated { inline bool const " c "_registered = "
+         "jqt_widget::register_generated<" c ">(\"" c "\"); }\n#endif\n")))
+
+;; Class name -> [base override-keys] compiled in this process. Re-evaluating
+;; a defwidget (REPL, require :reload) with the same shape only replaces the
+;; handlers; a different shape can't redefine the C++ class.
+(defonce ^:private compiled (atom {}))
+
+(defn check-shape!
+  "Record cls's base and override keys; throw if cls was compiled with a
+   different shape. Runs at macro expansion and, through the expansion, at
+   load time, so AOT binaries know their classes too."
+  [cls base ks]
+  (let [c (name cls) shape [base (set ks)]]
+    (when-let [old (clojure.core/get @compiled c)]
+      (when (not= old shape)
+        (throw (ex-info (str "cljn-qt: " c " is already compiled with base " (first old)
+                             " and overrides " (sort (second old))
+                             "; a C++ class can't change in a running process."
+                             " Use a new class name or restart.")
+                        {:class c :compiled (first old) :overrides (second old)
+                         :requested-base base :requested-overrides (set ks)}))))
+    (swap! compiled assoc c shape)))
+
+(defmacro defwidget
+  "Generate a C++ subclass of base whose virtual functions call jank:
+
+   (defwidget Canvas :QWidget
+     {:paint-event #'paint!
+      :mouse-press-event #'press!
+      :size-hint (fn [_] {:width 200 :height 100})})
+
+   Create instances with (qt/make :Canvas props parent). Keys and handler
+   signatures are listed in `overrides`; (doc-overrides) prints them. Pass
+   vars for live redefinition. Handlers may be changed later with
+   set-handlers!; the set of overridden functions is fixed when the class
+   compiles. Use as a top-level form. Class names are global and can't be
+   redefined with a different override set: use a new name."
+  [cls base specs]
+  (check-spec! cls base specs)
+  (check-shape! cls base (keys specs))
+  (let [c (name cls)]
+    `(do (cpp/raw ~(cpp-source cls base (keys specs)))
+         (check-shape! ~c ~base ~(vec (keys specs)))
+         (install! ~c ~specs)
+         ~c)))
+
+(defn install!
+  "Set all handlers of a defwidget class (used by defwidget)."
+  [cls m]
+  (swap! handlers assoc (name cls) m)
+  nil)
+
+(defn set-handlers!
+  "Replace some handlers of a defwidget class. Only overrides declared in its
+   defwidget take effect."
+  [cls m]
+  (swap! handlers update (name cls) merge m)
+  nil)
+
+(defn doc-overrides []
+  (doseq [[k {:keys [bases doc required]}] (sort overrides)]
+    (println k (sort bases) (if required "(required)" "") "-" doc)))

@@ -1,13 +1,13 @@
-# Native Qt API access (`jank-qt.native`)
+# Native Qt API access (`cljn-qt.native`)
 
 Reflection (`qt/get`, `qt/set!`, `qt/on!`, `d/invoke!`) only reaches
 properties, signals, slots and `Q_INVOKABLE`s. The rest of Qt is plain C++:
 `QComboBox::addItem`, `QHeaderView::setSectionResizeMode`, enums, value types.
-jank's `cpp/` interop can call it directly. `jank-qt.native` adds a safe way
+jank's `cpp/` interop can call it directly. `cljn-qt.native` adds a safe way
 to get a typed pointer from an object id. Public Qt headers only.
 
 ```clojure
-(require '[jank-qt.native :as n])
+(require '[cljn-qt.native :as n])
 
 (n/with [c QComboBox combo]                 ; combo is an object id
   (cpp/.addItem c (str "one"))             ; jank string -> QString
@@ -44,8 +44,8 @@ the `with` (see [gotchas](../jank-gotchas.md)).
 
 ## Converting values
 
-jank-qt teaches jank's interop (`jank::runtime::convert<T>`, in
-`src/jank_qt/convert.hpp`) to convert common Qt value types both ways, using
+cljn-qt teaches jank's interop (`jank::runtime::convert<T>`, in
+`src/cljn_qt/convert.hpp`) to convert common Qt value types both ways, using
 the same shapes as `qt/get`:
 
 | C++ | jank |
@@ -182,7 +182,7 @@ them when the code compiles instead, and convert arguments by C++ type:
 - **Don't block the GUI thread on a worker** that itself calls `with` (or any
   `qt/` function): the worker waits for the GUI thread, which times out as
   "GUI thread busy". Send results back with `qt/later!`.
-- Qt objects owned by jank-qt (`qt/make`, children) are destroyed by Qt
+- Qt objects owned by cljn-qt (`qt/make`, children) are destroyed by Qt
   parenting or `qt/destroy!`. Don't `delete` them through the pointer.
 - Calls run unchecked native code. A wrong argument type fails at compile
   time; a logic error, such as an out-of-range index, does whatever Qt does.

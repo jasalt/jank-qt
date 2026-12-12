@@ -1,0 +1,34 @@
+(ns cljn-qt.dbus-test
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.dbus-monitor :as monitor]))
+
+(defn -main [& _]
+  (let [passed (atom false)]
+    (qt/run!
+      (fn []
+        (monitor/ui)
+        (reset! monitor/interfaces ["org.cljnqt.Demo"])
+        (monitor/start!)
+        (monitor/start!)
+        (monitor/clear!)
+        (assert (monitor/ping!))
+        (qt/later! 500
+          (fn []
+            (let [pings (filter #(= "Ping" (:member %)) @monitor/events)]
+              (assert (= 1 (count pings)))
+              (assert (= ["Hello from cljn-qt"] (:args (first pings))))
+              (monitor/filter-changed! "no-such-signal")
+              (assert (empty? (monitor/visible-rows)))
+              (monitor/filter-changed! "org.cljnqt.demo")
+              (assert (= 1 (count (monitor/visible-rows))))
+              (monitor/pause-changed! true)
+              (monitor/receive! ["now" "sender" "/" "test" "Ignored" []])
+              (assert (= 1 (count @monitor/events)))
+              (monitor/stop!)
+              (monitor/stop!)
+              (reset! passed true)
+              (qt/stop!))))
+        (qt/later! 5000 qt/stop!))
+      {:on-error :quit})
+    (assert @passed)
+    (println "D-Bus monitor test passed")))

@@ -1,0 +1,107 @@
+(ns cljn-qt.convert-test
+  "Shared jank <-> Qt value conversions: reflective API, signal arguments and
+   implicit cpp/ interop through jank::runtime::convert<T>."
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.native :as n])
+  (:include "cljn_qt/native.hpp" "QFrame"))
+
+(cpp/raw "namespace jqt_convert_test {
+inline QString greet(QString const &s) { return QStringLiteral(\"hi \") + s; }
+inline QRectF grow(QRectF const &r) { return r.adjusted(-0.5, -0.5, 0.5, 0.5); }
+inline QColor same(QColor const &c) { return c; }
+inline QStringList twice(QStringList const &l) { return l + l; }
+inline QPoint flip(QPoint p) { return { p.y(), p.x() }; }
+inline QSizeF half(QSizeF s) { return s / 2; }
+inline Qt::Alignment align(Qt::Alignment a) { return a; }
+inline Qt::Alignment raw_align(int n) { return Qt::Alignment::fromInt(n); }
+inline Qt::SortOrder sort(Qt::SortOrder o) { return o; }
+inline Qt::SortOrder raw_sort(int n) { return static_cast<Qt::SortOrder>(n); } }")
+
+(defn- convert-error [f]
+  (try (f) nil
+       (catch cpp/jqt.convert_error e (cpp/.what e))))
+
+(defn- ex-data-of [f]
+  (try (f) nil
+       (catch cpp/jank.runtime.object_ref e (ex-data e))))
+
+(defonce failures (atom 0))
+(defn- checked [f]
+  (try (f)
+       (catch cpp/jank.runtime.object_ref e
+         (swap! failures inc) (println "convert test failed:" (or (ex-message e) (pr-str e))) (qt/stop!))
+       (catch cpp/std.exception e
+         (swap! failures inc) (println "convert test failed:" (cpp/.what e)) (qt/stop!))))
+
+(defn- interop-tests []
+  ;; Implicit conversion of arguments and results, including non-ASCII text.
+  (assert (= "hi λ" (cpp/jqt_convert_test.greet (str "λ"))))
+  (assert (= {:x 0.5 :y 1.5 :width 4.0 :height 5.0}
+             (cpp/jqt_convert_test.grow {:x 1 :y 2 :width 3 :height 4})))
+  (assert (= {:x 2 :y 1} (cpp/jqt_convert_test.flip {:x 1 :y 2})))
+  (assert (= {:width 1.5 :height 2.0} (cpp/jqt_convert_test.half {:width 3 :height 4})))
+  (assert (= ["a" "b" "a" "b"] (cpp/jqt_convert_test.twice ["a" "b"])))
+  (assert (= [] (cpp/jqt_convert_test.twice [])))
+  ;; Colors: names, keywords, translucency.
+  (assert (= "#00008b" (cpp/jqt_convert_test.same :dark-blue)))
+  (assert (= "#ff0000" (cpp/jqt_convert_test.same (str "red"))))
+  (assert (= "#80ff0000" (cpp/jqt_convert_test.same (str "#80ff0000"))))
+  ;; Invalid runtime values throw jqt::convert_error, never a silent default.
+  (assert (convert-error #(cpp/jqt_convert_test.same :not-a-color)))
+  (assert (convert-error #(cpp/jqt_convert_test.same (str "nope"))))
+  (assert (convert-error #(cpp/jqt_convert_test.flip {:x 1.5 :y 2})))
+  (assert (convert-error #(cpp/jqt_convert_test.flip {:x 1})))
+  (assert (convert-error #(cpp/jqt_convert_test.flip [1 2])))
+  (assert (convert-error #(cpp/jqt_convert_test.grow {:x 1 :y 2 :width ##NaN :height 4})))
+  (assert (convert-error #(cpp/jqt_convert_test.twice ["a" 1])))
+  (assert (convert-error #(cpp/jqt_convert_test.greet (keyword "x"))))
+  ;; Enums and flags: kebab-case keywords; integers pass through.
+  (assert (= :descending-order (cpp/jqt_convert_test.sort :descending-order)))
+  (assert (= :ascending-order (cpp/jqt_convert_test.sort (identity 0))))
+  (assert (= 7 (cpp/jqt_convert_test.raw_sort 7)))              ; no key: integer
+  (assert (= #{} (cpp/jqt_convert_test.align #{})))
+  (assert (= #{} (cpp/jqt_convert_test.align [])))
+  (assert (= #{:align-left :align-bottom} (cpp/jqt_convert_test.align '(:align-left :align-bottom))))
+  (assert (= #{:align-h-center :align-v-center} (cpp/jqt_convert_test.align :align-center)))
+  (assert (= #{:align-left 0x10000} (cpp/jqt_convert_test.raw_align 0x10001))) ; unknown bits kept
+  (assert (convert-error #(cpp/jqt_convert_test.sort (keyword "align-left"))))
+  (assert (convert-error #(cpp/jqt_convert_test.sort (identity 1.0))))
+  (assert (convert-error #(cpp/jqt_convert_test.align {:align-left true})))
+  (assert (convert-error #(cpp/jqt_convert_test.align [:align-left "x"]))))
+
+(defn- run-tests [passed]
+  (interop-tests)
+  (let [w (qt/make :QWidget {:layout :vbox})
+        f (qt/make :QFrame {} w)]
+    ;; The reflective API uses the same shapes.
+    (qt/set! w :minimum-size {:width 20 :height 30})
+    (assert (= {:width 20 :height 30} (qt/get w :minimum-size)))
+    (qt/set! f :frame-rect {:x 1 :y 2 :width 3 :height 4})
+    (assert (= {:x 1 :y 2 :width 3 :height 4} (qt/get f :frame-rect)))
+    (assert (= {:x 0 :y 0} (qt/get w :pos)))
+    (assert (= :rect (get-in (qt/describe :QFrame) [:props :frame-rect])))
+    ;; Bad values are rejected with the reflective API's ex-data.
+    (assert (= :minimum-size (:prop (ex-data-of #(qt/set! w :minimum-size {:width 1.5 :height 2})))))
+    (assert (= :minimum-size (:prop (ex-data-of #(qt/set! w :minimum-size [1 2])))))
+    ;; Typed calls inside native/with see the same values.
+    (n/with [x QWidget w]
+      (cpp/.resize x (cpp/cast cpp/QSize {:width 64 :height 48})))
+    (assert (= {:width 64 :height 48} (n/with [x QWidget w] (cpp/.size x))))
+    (assert (= {:width 64 :height 48} (qt/get w :size)))
+    ;; Signal arguments use maps too.
+    (let [seen (atom nil)]
+      (qt/on! w :custom-context-menu-requested #(reset! seen %))
+      (qt/set! w :context-menu-policy :custom-context-menu)
+      (n/with [x QWidget w]
+        (cpp/.customContextMenuRequested x (cpp/cast cpp/QPoint {:x 3 :y 4})))
+      (assert (= {:x 3 :y 4} @seen)))
+    (qt/destroy! w)
+    (reset! passed true)
+    (qt/stop!)))
+
+(defn -main [& _]
+  (let [passed (atom false)]
+    (qt/run! (fn [] (checked #(run-tests passed))) {:on-error :print})
+    (assert (zero? @failures))
+    (assert @passed)
+    (println "shared value conversions passed")))

@@ -1,6 +1,6 @@
 # Defining QObject classes from jank
 
-`jank-qt.moc/defqobject` generates a real QObject subclass through Qt's moc.
+`cljn-qt.moc/defqobject` generates a real QObject subclass through Qt's moc.
 It removes embedded C++ class syntax and callback glue without replacing Qt's
 meta-object system. Requires moc when compiling/loading declarations; ordinary
 AOT execution does not invoke moc.
@@ -16,8 +16,8 @@ AOT execution does not invoke moc.
 ./run-tests            # raw and DSL regressions
 ```
 
-The raw examples remain unchanged: `examples/jank_qt/moc_demo.jank` and
-`examples/jank_qt/dbus_monitor.jank`. They show what the generator replaces,
+The raw examples remain unchanged: `examples/cljn_qt/moc_demo.jank` and
+`examples/cljn_qt/dbus_monitor.jank`. They show what the generator replaces,
 and remain the escape hatch for arbitrary C++ types and native integration.
 The D-Bus receiver is not a DSL demo: custom D-Bus converters are not part of
 this initial implementation.
@@ -26,8 +26,8 @@ this initial implementation.
 
 ```clojure
 (ns example
-  (:require [jank-qt.core :as qt]
-            [jank-qt.moc :as moc]))
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.moc :as moc]))
 
 (moc/defqobject Counter
   (property value :int {:default 0 :notify changed})
@@ -50,7 +50,7 @@ subclass, unless it extends a widget base (below).
 
 `extends` picks a base that `defwidget` supports (`:QWidget`,
 `:QAbstractListModel`). `override` adds a virtual function from
-`jank-qt.widget/overrides`, with the same handlers, conversions and fallback
+`cljn-qt.widget/overrides`, with the same handlers, conversions and fallback
 rules as `defwidget`. One class then combines a native base, overrides and
 new metadata:
 
@@ -105,7 +105,7 @@ Each property generates native storage, getter, setter, Q_PROPERTY and NOTIFY.
 The setter returns without emitting when `old == new`. A generated NOTIFY
 takes one argument of the property's type. An explicit matching signal is
 reused if it takes no arguments or exactly the property's type (the same rule
-as `jank-qt.dynamic`); otherwise it is generated. Only `:default` and `:notify` are supported options.
+as `cljn-qt.dynamic`); otherwise it is generated. Only `:default` and `:notify` are supported options.
 These are stored writable properties; no external atom backing, read-only
 accessors or reset methods yet.
 
@@ -176,8 +176,8 @@ unrooted jank state.
 From `./dev qobject-demo`, evaluate separately:
 
 ```clojure
-(require '[jank-qt.qobject-demo :as demo])
-(require '[jank-qt.core :as qt])
+(require '[cljn-qt.qobject-demo :as demo])
+(require '[cljn-qt.core :as qt])
 (demo/advance!)
 
 (alter-var-root #'demo/advance-counter!
@@ -198,12 +198,12 @@ AOT/JIT caching still follows jank's normal rules.
 
 ## Implementation and next experiment
 
-- `src/jank_qt/qobject.jank`: validation and source generator (`source` is
+- `src/cljn_qt/qobject.jank`: validation and source generator (`source` is
   public for inspection).
-- `src/jank_qt/moc.jank`: macro, moc compilation, runtime invocation API and
+- `src/cljn_qt/moc.jank`: macro, moc compilation, runtime invocation API and
   live-var dispatch.
-- `src/jank_qt/qobject.hpp`: native dispatch and typed Qt invocation.
-- `src/jank_qt/kernel.hpp`: additive custom factory registry.
+- `src/cljn_qt/qobject.hpp`: native dispatch and typed Qt invocation.
+- `src/cljn_qt/kernel.hpp`: additive custom factory registry.
 
 `defqobject` currently emits C++ and calls moc; it is **not** a dynamic
 PySide-style binding. The separate [runtime prototype](dynamic.md) declares properties, signals,

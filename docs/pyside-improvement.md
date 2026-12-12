@@ -138,9 +138,9 @@ Staging rules (see [gotchas](jank-gotchas.md)):
 `native/with` and generated classes, implementing the 0.1 representations.
 
 - Specialize `jank::runtime::convert<T>` in a public-header
-  `src/jank_qt/convert.hpp`, included by `kernel.hpp` so every translation
+  `src/cljn_qt/convert.hpp`, included by `kernel.hpp` so every translation
   unit sees the same specializations before first use. This is a one-definition
-  and include-order rule, not just a naming concern: jank-qt owns these
+  and include-order rule, not just a naming concern: cljn-qt owns these
   specializations.
 - Types: `QString`, `QStringList`, `QColor` (string; keyword names such as
   `:red`), `QPoint(F)`, `QSize(F)`, `QRect(F)`, `QUrl`, the date and time
@@ -169,9 +169,9 @@ Staging rules (see [gotchas](jank-gotchas.md)):
 application code, beyond `native/with`.
 
 - **Signals:** `(qt/connect! c :QComboBox/current-index-changed f)`.
-  - **Done** as `jank-qt.native/defsignal` plus `connect!`/`disconnect!`
+  - **Done** as `cljn-qt.native/defsignal` plus `connect!`/`disconnect!`
     ([guide](qt-api/native.md#typed-signal-connections)). They live in
-    `jank-qt.native`, not `qt/` with `qt/off!`: each signal must be declared
+    `cljn-qt.native`, not `qt/` with `qt/off!`: each signal must be declared
     with a top-level `defsignal`, because C++ is compiled per form.
     Overloads are written `(defsignal QComboBox activated [int])`.
   - Kebab-case keywords map to C++ names, as in the rest of the API.
@@ -268,14 +268,14 @@ explicit backend:
 When a spec asks for something its backend can't do, it fails with an error
 naming the backend that can. Capabilities are visible, not hidden.
 
-**Done:** [`jank-qt.class/defclass`](qt-api/class.md) takes one data spec and
+**Done:** [`cljn-qt.class/defclass`](qt-api/class.md) takes one data spec and
 expands to `defwidget`, `defqobject` (now with `extends`/`override`) or
 `dynamic/define!`. `:generated` is limited to the bases `defwidget` supports,
 not "any public class": each base needs its curated override entries.
 
 ## Phase 4: tasks and asynchronous resources
 
-**Done:** [`jank-qt.task`](qt-api/threads.md#jank-qttask) (`start!`, `latest`/`run!`,
+**Done:** [`cljn-qt.task`](qt-api/threads.md#cljn-qttask) (`start!`, `latest`/`run!`,
 `worker`, `pmapv`), tested by `task-test`. Scope:
 - background work whose results are delivered on the GUI thread;
 - cooperative cancellation and progress;
@@ -295,7 +295,7 @@ its owner is alive.
 Built on phases 0–4. All items are done (4: keywords in `invoke!`, `emit!`
 and `super` of both `moc` and `dynamic`; 5: `defclass` accepts merged spec
 expressions, see [sharing members](qt-api/class.md#sharing-members-merge-specs)).
-Also done: [`jank-qt.ui`](qt-api/ui.md)
+Also done: [`cljn-qt.ui`](qt-api/ui.md)
 (`build`, `mount!`) following the
 [reconciliation ADR](adr/2026-12-09-declarative-ui-reconciliation.md), with
 grid cells, spans, spacing and margins as data. Order:
@@ -326,7 +326,7 @@ grid cells, spans, spacing and margins as data. Order:
 
 | Id | Question | Blocks |
 |----|----------|--------|
-| E1 | Can an opaque box own a native resource (`QImage *`) and free it when GC'd? **Yes:** `GC_register_finalizer_no_order` on the box frees it (999 of 1000 dropped images freed after forced collections; the reachable one survived). Implemented as [`jank-qt.resource`](qt-api/resource.md), with `release!` for early freeing. | 0.2, phase 1 resources |
+| E1 | Can an opaque box own a native resource (`QImage *`) and free it when GC'd? **Yes:** `GC_register_finalizer_no_order` on the box frees it (999 of 1000 dropped images freed after forced collections; the reachable one survived). Implemented as [`cljn-qt.resource`](qt-api/resource.md), with `release!` for early freeing. | 0.2, phase 1 resources |
 | E2 | Can a jank value stored in a `QVariant` stay GC-rooted while only Qt holds it (models, `setProperty`)? **Yes, with a root:** a plain `object_ref` in a QVariant was collected (200 of 200 freed under forced collections), because Boehm doesn't scan Qt's heap. Storing it in a `GC_malloc_uncollectable` cell shared by QVariant copies kept all 200, and freed them once Qt dropped the variants. Implemented as `jqt::rooted_value`. | parity item 3, phase 1 |
 | E3 | Does repeated `defnative`/`defwidget` evaluation through nREPL `require :reload` work? **Now yes:** `defenum`, `defsignal` and `defctor` already reloaded. `defnative` and `defwidget` failed with C++ redefinition errors; they now use include guards. Reloading `defwidget` with the same shape replaces handlers; a changed base or override set throws a clear ex-info, because C++ classes can't change in a running process. | 0.5, phase 3 |
 | E4 | Can a moc-backed class derive from `QWidget` and override virtuals in the same macro expansion, in JIT and AOT? **Yes**, in both: moc accepts a `QWidget` base with `defwidget`'s override members (kept out of moc's view with `Q_MOC_RUN`). `defqobject` now takes `(extends …)` and `(override …)`. | 3b `:moc` |
@@ -398,5 +398,5 @@ Implicit conversion is for ergonomics, not for inner loops.
 | 2 | Typed interop | done; B1–B7 baselines recorded |
 | 3a | Curated overrides | done: [`defwidget`](qt-api/widget.md), paint and model migrated |
 | 3b | Unified class DSL | done: [`defclass`](qt-api/class.md) over `:generated`, `:moc` and `:runtime` |
-| 4 | Tasks | done: [`jank-qt.task`](qt-api/threads.md#jank-qttask) |
-| 5 | Declarative UI and conveniences | done: [`jank-qt.ui`](qt-api/ui.md) (`build`, `mount!`), keyword method names, spec composition |
+| 4 | Tasks | done: [`cljn-qt.task`](qt-api/threads.md#cljn-qttask) |
+| 5 | Declarative UI and conveniences | done: [`cljn-qt.ui`](qt-api/ui.md) (`build`, `mount!`), keyword method names, spec composition |

@@ -6,7 +6,7 @@ pipeline. For classes defined without moc, see [runtime classes](dynamic.md).
 
 ## Result
 
-Feasible, implemented, and verified in both JIT and AOT. `jank-qt.moc/raw`
+Feasible, implemented, and verified in both JIT and AOT. `cljn-qt.moc/raw`
 accepts a literal C++ declaration, runs Qt's meta-object compiler during macro
 expansion, and expands into `cpp/raw` containing the declaration followed by
 the generated implementation. No intermediate header, generated source file,
@@ -15,8 +15,8 @@ or separate native library is required.
 The raw facility remains optional. The additional `defqobject` layer registers
 custom factories alongside the fixed widget kernel. The
 D-Bus demo also uses `moc/raw`: its receiver declaration lives in
-`examples/jank_qt/dbus_monitor.jank`. The same macro input includes
-`src/jank_qt/dbus.hpp` after the receiver declaration for message conversion
+`examples/cljn_qt/dbus_monitor.jank`. The same macro input includes
+`src/cljn_qt/dbus.hpp` after the receiver declaration for message conversion
 and subscription mechanics, guarded by `#ifndef Q_MOC_RUN` so moc skips it.
 The slot definition and generated meta-object must compile in the same JIT
 unit: using a later `cpp/raw` include built under AOT but failed JIT symbol
@@ -32,16 +32,16 @@ Qt6DBus compiler/linker flags remain necessary.
 ./run-tests            # includes the AOT moc regression test
 ```
 
-The example is `examples/jank_qt/moc_demo.jank`. It defines a native QObject
+The example is `examples/cljn_qt/moc_demo.jank`. It defines a native QObject
 with a `changed(int)` signal and an `advance()` slot. Clicking **Emit custom
 signal** increments its native counter, emits the real Qt signal, and calls
-the current `jank-qt.moc-demo/changed!` var to update a label.
+the current `cljn-qt.moc-demo/changed!` var to update a label.
 
 From its nREPL, evaluate these forms separately:
 
 ```clojure
-(require '[jank-qt.moc-demo :as demo])
-(require '[jank-qt.core :as qt])
+(require '[cljn-qt.moc-demo :as demo])
+(require '[cljn-qt.core :as qt])
 (demo/advance!)
 
 (alter-var-root #'demo/changed!
@@ -54,14 +54,14 @@ From its nREPL, evaluate these forms separately:
 
 The QObject, its signal connection, and its counter survive the handler
 redefinition. You can also evaluate a new `defn changed!` from inside the
-`jank-qt.moc-demo` namespace. Do **not** reload the whole namespace to change
+`cljn-qt.moc-demo` namespace. Do **not** reload the whole namespace to change
 behavior: the native class declaration cannot be redefined in place.
 
 ## API
 
 ```clojure
 (ns example
-  (:require [jank-qt.moc :as moc]))
+  (:require [cljn-qt.moc :as moc]))
 
 (moc/raw "
 #include <QObject>
@@ -90,8 +90,8 @@ appropriate `-I` and `-D` flags explicitly.
 
 ## Implementation
 
-- `src/jank_qt/moc.jank`: literal validation and macro expansion to `cpp/raw`.
-- `src/jank_qt/moc.hpp`: a small QProcess helper that runs moc without a shell.
+- `src/cljn_qt/moc.jank`: literal validation and macro expansion to `cpp/raw`.
+- `src/cljn_qt/moc.hpp`: a small QProcess helper that runs moc without a shell.
 - Default executable: Qt's `QLibraryInfo::LibraryExecutablesPath` plus `/moc`.
 - `JQT_MOC` overrides the executable path (not a shell command).
 - Declaration goes to stdin; `-i` suppresses moc's generated include.
@@ -119,14 +119,14 @@ Tested with the checkout's jank and Qt 6.11.2:
 4. Macro expansion rejects a nonliteral source with
    `moc/raw requires literal source and options strings`.
 5. Input producing no meta-object code is rejected with
-   `jank-qt moc: no meta-object code generated`.
-6. AOT needs explicit `(:include "jank_qt/kernel.hpp")` in the example when
+   `cljn-qt moc: no meta-object code generated`.
+6. AOT needs explicit `(:include "cljn_qt/kernel.hpp")` in the example when
    its raw C++ refers to `jqt`: requiring the core jank namespace alone does
    not make its C++ declarations available in every compiled translation unit.
 
 7. The migrated D-Bus demo built in AOT and loaded in a fresh JIT process.
-   Through that process's nREPL, `ping!` delivered a real `org.jankqt.Demo.Ping`
-   with `["Hello from jank-qt"]`. The AOT D-Bus integration test also reported
+   Through that process's nREPL, `ping!` delivered a real `org.cljnqt.Demo.Ping`
+   with `["Hello from cljn-qt"]`. The AOT D-Bus integration test also reported
    `D-Bus monitor test passed`.
 
 The test runner requires an explicit success marker because this jank build

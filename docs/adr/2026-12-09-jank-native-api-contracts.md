@@ -1,10 +1,10 @@
-# Value, lifetime, error and execution contracts for jank-qt
+# Value, lifetime, error and execution contracts for cljn-qt
 
 Date: 2026-12-09
 
 ## Context
 
-jank-qt grew several layers: reflective (`qt/get`, `set!`, `on!`), typed
+cljn-qt grew several layers: reflective (`qt/get`, `set!`, `on!`), typed
 native (`native/with`), class definition (runtime, moc, native wrappers), and
 planned tasks and declarative UI ([plan](../pyside-improvement.md)). Each
 layer chose its own shapes and error types. The same `QPoint` came back as
@@ -44,7 +44,7 @@ or `resource/bytes` (vector of integers).
 | Plain values | strings, numbers, keywords, maps, vectors | immutable copies |
 | QObject references | checked integer ids | weak; invalid after destruction |
 | Borrowed pointers | typed pointer inside `native/with`, paint or an override | the dynamic extent of the call only |
-| Native resources (`QImage`, `QByteArray`) | opaque handle owning a heap copy (`jank-qt.resource`) | until GC finalization or `release!`; use after release throws |
+| Native resources (`QImage`, `QByteArray`) | opaque handle owning a heap copy (`cljn-qt.resource`) | until GC finalization or `release!`; use after release throws |
 | Arbitrary jank values in `QVariant` | the value itself, opaque to Qt (`jqt::rooted_value`) | while any QVariant copy holds it (uncollectable GC cell) |
 
 ### Errors
@@ -68,7 +68,7 @@ or `resource/bytes` (vector of integers).
 All Qt access happens on the GUI thread. `qt/gui` blocks the caller and is
 for the REPL and simple code. The GUI thread never waits for a worker that
 itself uses `qt/gui`, because that deadlocks until the timeout. Application
-code uses `jank-qt.task` for background work and `qt/batch!` to apply many
+code uses `cljn-qt.task` for background work and `qt/batch!` to apply many
 operations in one GUI-thread call.
 
 ### Capabilities
@@ -91,7 +91,7 @@ declaration twice in one process is accepted.
 - Signal arguments, `d/invoke!` results and model indexes change shape. This
   is a breaking change for code that destructured `[x y]` or
   `[row column model]`.
-- One conversion layer (`src/jank_qt/convert.hpp`) serves both the reflective
+- One conversion layer (`src/cljn_qt/convert.hpp`) serves both the reflective
   and the typed path, so the two cannot drift.
 - Native resources and jank values inside `QVariant` stay unsupported until
   their experiments decide a representation.

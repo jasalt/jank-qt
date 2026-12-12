@@ -28,4 +28,4 @@ fi
 lib_flags=()
 [[ -n ${JQT_NIX_ENV:-} ]] || lib_flags=(-L /usr/lib64)
 exec "$JANK" "${flags[@]}" -I src "${lib_flags[@]}" --module-path src:examples:test \
-  run-main "jank-qt.dev-$name"
+  run-main "cljn-qt.dev-$name"

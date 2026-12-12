@@ -5,7 +5,7 @@
 
 ## Context
 
-`jank-qt.moc/raw` proves that Qt's moc can run during jank macro expansion,
+`cljn-qt.moc/raw` proves that Qt's moc can run during jank macro expansion,
 with the declaration and generated implementation compiled in the same JIT or
 AOT unit. It requires no generated files or separate native library.
 
@@ -26,7 +26,7 @@ this implementation.
 
 ## Decision
 
-Add `jank-qt.moc/defqobject`:
+Add `cljn-qt.moc/defqobject`:
 
 ```clojure
 (moc/defqobject DslCounter
@@ -96,8 +96,8 @@ jank's responsibility. The macro still runs moc on an identical repeat.
 
 Keep these as raw/native reference implementations:
 
-- `examples/jank_qt/moc_demo.jank`
-- `examples/jank_qt/dbus_monitor.jank` and its native D-Bus helper
+- `examples/cljn_qt/moc_demo.jank`
+- `examples/cljn_qt/dbus_monitor.jank` and its native D-Bus helper
 
 Add separate DSL demos and regression tests; do not silently replace the raw
 examples. Raw remains the escape hatch for arbitrary C++ types, return values,
@@ -157,7 +157,7 @@ See [the API guide](../qt-api/defqobject.md) for running examples and limits.
 
 `(extends :QWidget)` and `(override :key handler)` lift two non-goals above
 ("inheritance", "custom widgets") for the bases `defwidget` supports. The
-override members, conversions and fallback come from `jank-qt.widget`'s
+override members, conversions and fallback come from `cljn-qt.widget`'s
 registry, so the two macros can't drift. Experiment E4 confirmed that moc
 accepts these classes in JIT and AOT. Arbitrary bases, constructor code and
 uncurated virtuals remain out of scope.

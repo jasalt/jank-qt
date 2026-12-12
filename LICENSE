@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 jank-qt contributors
+Copyright (c) 2026 cljn-qt contributors
 Copyright (c) 2025 glimmer-qt contributors
 
 Portions of the C++ Qt bridge, reflection, signal receiver, build scripts, and

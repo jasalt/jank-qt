@@ -1,0 +1,74 @@
+(ns cljn-qt.moc
+  "Optional moc-backed C++ declarations and a typed QObject DSL.
+   Native type declarations are fixed; slot behavior resolves live jank vars."
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.convert :as c]
+            [cljn-qt.qobject :as qobject]
+            [cljn-qt.widget :as widget])
+  (:include "cljn_qt/moc.hpp" "cljn_qt/qobject.hpp"))
+
+(defmacro raw
+  "Compile a literal C++ declaration plus its moc output via cpp/raw.
+   Optional literal options string supplies moc -I/-D flags (not compiler flags)."
+  ([source] `(raw ~source ""))
+  ([source options]
+   (when-not (and (string? source) (string? options))
+     (throw (ex-info "moc/raw requires literal source and options strings" {})))
+   (list 'cpp/raw (cpp/jqt_moc.generate source options))))
+
+(defmacro defqobject
+  "Define a moc-backed QObject class, registered for qt/make.
+   (extends :QWidget)                       ; default QObject
+   (override :size-hint #'hint)             ; cljn-qt.widget/overrides
+   (property value :int {:default 0 :notify changed})
+   (signal changed [value :int])
+   (slot advance [] #'advance!)
+   (invokable reset [value :int] #'reset!)
+   Handlers receive this object's handle followed by converted arguments.
+   Supported types: :int, :double, :bool, :string. Methods return void.
+   extends takes the bases defwidget supports; override handlers follow
+   defwidget's rules (vars are live, :default/nil/errors use the base).
+   Names are native identifiers. Reloading with the same declarations only
+   re-installs override handlers; a changed declaration needs a fresh
+   process. Redefine handler vars instead."
+  [class-name & declarations]
+  (let [source (qobject/source (str (ns-name *ns*)) class-name declarations)
+        fingerprint (hash source)
+        guard (str "JQT_DEFQOBJECT_" class-name)
+        generated (cpp/jqt_moc.generate source "")
+        overrides (:overrides (qobject/shape class-name declarations))]
+    `(do ~(list 'cpp/raw
+                (str "#ifndef " guard "\n#define " guard " " fingerprint "ULL\n"
+                     generated "\n#elif " guard " != " fingerprint "ULL\n"
+                     "#error defqobject declaration changed: restart the process\n#endif\n"))
+         ~(when (seq overrides) `(widget/install! ~(name class-name) ~overrides))
+         nil)))
+
+(defn dispatch-slot! [ns-name var-name self args]
+  (let [s (symbol ns-name var-name)
+        v (find-var s)]
+    (when-not v (throw (ex-info "defqobject: slot handler var not found" {:var s :id self})))
+    (apply v self args))
+  nil)
+
+(defn- signature [id m]
+  (if (keyword? m)
+    (qt/gui #(cpp/jqt_qobject.signature_of (cpp/cast cpp/long id) (c/qt-name m)))
+    m))
+
+(defn invoke!
+  "Call a void Qt method on the GUI thread, by keyword or exact signature:
+   (invoke! c :advance), (invoke! c :reset-value 3), (invoke! c \"advance()\").
+   Keywords fail for overloaded methods. Argument types match defqobject."
+  [id m & args]
+  (let [s (signature id m)]
+    (qt/gui #(cpp/jqt_qobject.invoke (cpp/cast cpp/long id) s (vec args) false)))
+  nil)
+
+(defn emit!
+  "Emit a native signal by keyword (:changed) or exact signature. Does not
+   update properties."
+  [id m & args]
+  (let [s (signature id m)]
+    (qt/gui #(cpp/jqt_qobject.invoke (cpp/cast cpp/long id) s (vec args) true)))
+  nil)

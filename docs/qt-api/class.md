@@ -1,10 +1,10 @@
 # One class spec, three backends
 
-`jank-qt.class/defclass` describes a Qt class as data and picks the backend
+`cljn-qt.class/defclass` describes a Qt class as data and picks the backend
 that builds it:
 
 ```clojure
-(require '[jank-qt.class :as cls] '[jank-qt.moc])
+(require '[cljn-qt.class :as cls] '[cljn-qt.moc])
 
 (defn hint [_] {:width 150 :height 60})
 (defn bump! [self n] (qt/set! self :total (+ n (qt/get self :total))))
@@ -26,8 +26,8 @@ form, so everything in that backend's guide still applies.
 | Backend | Expands to | Base | Overrides | New metadata | Needs |
 |---|---|---|---|---|---|
 | `:generated` | [`defwidget`](widget.md) | `:QWidget`, `:QAbstractListModel` | yes | no | public headers |
-| `:moc` | [`defqobject`](defqobject.md) | those, or `:QObject` | yes | `:int :double :bool :string`, void handlers | moc at compile time; require `jank-qt.moc` |
-| `:runtime` | [`dynamic/define!`](dynamic.md) | QObject, or a runtime class by name (`:extends "Base"`) | no | all dynamic types, typed results | private headers; require `jank-qt.dynamic` |
+| `:moc` | [`defqobject`](defqobject.md) | those, or `:QObject` | yes | `:int :double :bool :string`, void handlers | moc at compile time; require `cljn-qt.moc` |
+| `:runtime` | [`dynamic/define!`](dynamic.md) | QObject, or a runtime class by name (`:extends "Base"`) | no | all dynamic types, typed results | private headers; require `cljn-qt.dynamic` |
 
 `capabilities` holds this table as data.
 
@@ -49,7 +49,7 @@ form, so everything in that backend's guide still applies.
   (moc, private headers) is always visible.
 - `:extends`: a base keyword, or a runtime class name string for `:runtime`.
   Omitted means QObject.
-- `:overrides`: `{key handler}` from `jank-qt.widget/overrides`. Needs a
+- `:overrides`: `{key handler}` from `cljn-qt.widget/overrides`. Needs a
   widget base.
 - `:properties`: `[{:name :type :default :notify}]`.
 - `:signals`: `[{:name :params}]`, where `:params` is a vector of types.

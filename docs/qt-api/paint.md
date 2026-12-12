@@ -1,6 +1,6 @@
 # Paint widgets
 
-`jank-qt.paint` provides a native QWidget whose `paintEvent` invokes a jank
+`cljn-qt.paint` provides a native QWidget whose `paintEvent` invokes a jank
 handler. It needs only public Qt headers, not moc or the dynamic backend.
 
 ```clojure
@@ -19,7 +19,7 @@ is harmless. All commands are validated before any painting starts; an
 invalid one throws `ex-info` whose data has `:index` and `:command`.
 `paint/validate` runs the same check outside a paint event.
 
-Validation and interpretation are jank (`jank-qt.paint`). The widget class
+Validation and interpretation are jank (`cljn-qt.paint`). The widget class
 is generated with [`defwidget`](widget.md); its paintEvent only owns the QPainter for the duration of drawing and exposes
 it to drawing primitives that throw outside a paint; no native painter
 pointer or jank object is retained across events. The callback lives

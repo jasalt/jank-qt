@@ -1,0 +1,7 @@
+(ns cljn-qt.dev-dbus-monitor
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.dbus-monitor :as monitor]
+            [jank.nrepl.server.core :as nrepl]))
+
+(reset! qt/nrepl-start nrepl/background-main)
+(defn -main [& args] (apply monitor/-main args))

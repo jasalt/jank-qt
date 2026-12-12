@@ -1,11 +1,11 @@
 # Declarative UI
 
-`jank-qt.ui` builds widget trees from data and keeps them in sync with a view
+`cljn-qt.ui` builds widget trees from data and keeps them in sync with a view
 function. The design and its rules are in the
 [ADR](../adr/2026-12-09-declarative-ui-reconciliation.md).
 
 ```clojure
-(require '[jank-qt.core :as qt] '[jank-qt.ui :as ui])
+(require '[cljn-qt.core :as qt] '[cljn-qt.ui :as ui])
 ```
 
 ## `build`: data to widgets, once

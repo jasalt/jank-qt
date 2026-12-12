@@ -1,0 +1,134 @@
+(ns cljn-qt.pyside-style-demo
+  "PySide-style patterns without moc: a tiny sketch recorder.
+
+   Shows the features from docs/pyside-parity.md items 1-4:
+   - runtime QObject class with :list, :map and :object properties  (item 3)
+   - event hooks instead of mousePressEvent/keyPressEvent overrides  (item 2)
+   - several keyed handlers on one signal, toggled independently     (item 1)
+   - per-object jank state instead of self.attr                      (item 4)
+
+   Drag on the paint widget to draw strokes (item 6).
+   Ctrl+Z or the button undoes, Escape
+   cancels the stroke in progress."
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.dynamic :as dynamic]
+            [cljn-qt.paint :as paint]))
+
+(defonce ui-state (atom {}))
+(defn- ui [k] (get @ui-state k))
+
+;; --- model: a runtime class --------------------------------------------------
+
+(defn undo! [self]
+  (let [strokes (qt/get self :strokes)]
+    (when (seq strokes)
+      ;; Undone strokes go to an undo history kept as plain jank state.
+      (qt/swap-state! self update :undone (fnil conj []) (peek strokes))
+      (qt/set! self :strokes (pop strokes)))))
+
+(defn stroke-summary [_ strokes]
+  {"strokes" (count strokes)
+   "points" (reduce + 0 (map count strokes))})
+
+(def spec
+  {:properties [{:name "strokes" :type :list}   ; NOTIFY strokesChanged(QVariantList)
+                {:name "stats" :type :map}      ; NOTIFY statsChanged(QVariantMap)
+                {:name "tool" :type :object}]   ; the active tool button, auto-nulled
+   :slots [{:name "undo" :handler #'undo!}]
+   :methods [{:name "summary" :params [:list] :result :map :handler #'stroke-summary}]})
+
+(defn draw [_id _width _height]
+  (let [sketch (ui :sketch)
+        current (qt/state sketch :current)]
+    (into [[:background "#ffffff"]]
+          (concat (map (fn [points] [:polyline "#2459a6" 3 points])
+                       (qt/get sketch :strokes))
+                  (when current [[:polyline "#e87524" 3 current]])))))
+
+(defn repaint! [& _] (paint/update! (ui :canvas)))
+
+;; --- input: event hooks -------------------------------------------------------
+
+(defn- point [ev] [(long (:x ev)) (long (:y ev))])
+
+(defn press! [ev]
+  (when (= :left (:button ev))
+    (qt/assoc-state! (ui :sketch) :current [(point ev)])
+    (repaint!))
+  true) ; consumed: the frame itself has no use for it
+
+(defn move! [ev]
+  ;; Mouse-move without a button only arrives with mouse tracking; harmless.
+  (when (qt/state (ui :sketch) :current)
+    (qt/swap-state! (ui :sketch) update :current conj (point ev))
+    (repaint!))
+  true)
+
+(defn release! [ev]
+  (let [sketch (ui :sketch)]
+    (when-let [current (qt/state sketch :current)]
+      (qt/swap-state! sketch dissoc :current)
+      ;; No explicit repaint!: setting :strokes emits strokesChanged, whose
+      ;; :paint handler repaints (as undo does).
+      (qt/set! sketch :strokes (conj (qt/get sketch :strokes) (conj current (point ev))))))
+  true)
+
+(defn key! [ev]
+  (cond
+    (and (= :z (:key ev)) (contains? (:modifiers ev) :control))
+    (do (dynamic/invoke! (ui :sketch) "undo()") true)
+    (= :escape (:key ev))
+    (do (qt/swap-state! (ui :sketch) dissoc :current) (repaint!) true)
+    :else nil)) ; not consumed: normal key handling continues
+
+;; --- several listeners on one signal -----------------------------------------
+
+(defn show-status! [strokes]
+  (let [{:strs [points]} (dynamic/invoke! (ui :sketch) "summary(QVariantList)" strokes)]
+    (qt/set! (ui :status) :text (str (count strokes) " strokes, " points " points"))))
+
+(defn show-title! [strokes]
+  (qt/set! (ui :window) :window-title (str "Sketch (" (count strokes) ")")))
+
+(defn update-stats! [strokes]
+  (qt/set! (ui :sketch) :stats (stroke-summary nil strokes)))
+
+(defn log! [strokes] (println "strokes changed:" (count strokes)))
+
+(defn logging! [on?]
+  ;; Only the :log handler is added or removed; the others are untouched.
+  (if on?
+    (qt/on! (ui :sketch) :strokes-changed :log #'log!)
+    (qt/off! (ui :sketch) :strokes-changed :log)))
+
+(defn tool-changed! [tool]
+  (qt/set! (ui :status) :tool-tip (if tool (str "tool: " (qt/get tool :text)) "no tool")))
+
+;; --- window ------------------------------------------------------------------
+
+(defn make-ui []
+  (let [cls (dynamic/define! "Sketch" spec)
+        w (qt/make :QWidget {:layout :vbox :window-title "Sketch (0)"})
+        sketch (qt/make cls {} w)
+        canvas (paint/make #'draw {:minimum-size {:width 360 :height 220}
+                                   :object-name "canvas"} w)
+        status (qt/make :QLabel {:text "0 strokes, 0 points"} w)
+        undo (qt/make :QPushButton {:text "Undo (Ctrl+Z)"} w)
+        log (qt/make :QCheckBox {:text "Log changes"} w)]
+    (reset! ui-state {:window w :sketch sketch :canvas canvas :status status})
+    (qt/on-event! canvas :mouse-button-press #'press!)
+    (qt/on-event! canvas :mouse-move #'move!)
+    (qt/on-event! canvas :mouse-button-release #'release!)
+    (qt/on-event! w :key-press #'key!)
+    (qt/on! sketch :strokes-changed :status #'show-status!)
+    (qt/on! sketch :strokes-changed :title #'show-title!)
+    (qt/on! sketch :strokes-changed :stats #'update-stats!)
+    (qt/on! sketch :strokes-changed :paint #'repaint!)
+    (qt/on! sketch :tool-changed #'tool-changed!)
+    (qt/on! undo :clicked #(dynamic/invoke! sketch "undo()"))
+    (qt/on! log :toggled #'logging!)
+    (qt/set! sketch :tool undo)
+    (qt/show! w)
+    w))
+
+(defn -main [& _] (qt/run! make-ui {:nrepl? true}))

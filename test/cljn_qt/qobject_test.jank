@@ -1,0 +1,185 @@
+(ns cljn-qt.qobject-test
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.moc :as moc]
+            [cljn-qt.qobject :as generator]
+            [cljn-qt.qobject-demo :as demo]
+            [cljn-qt.qobject-events :as events]
+            [clojure.string :as str]))
+
+(moc/defqobject DslTypes
+  (property title :string {:default "hello"})
+  (property enabled :bool {:default false})
+  (property ratio :double {:default 1.5})
+  (signal payload [n :int text :string yes :bool ratio :double])
+  (signal ping [])
+  (slot receive [n :int text :string yes :bool ratio :double] #'receive!))
+
+(defonce received (atom nil))
+(defn receive! [self & args] (reset! received [self (vec args)]))
+
+;; Identical native declarations may be repeated in one JIT session/unit.
+(moc/defqobject DslRepeat (property value :int)
+  (slot resetValue [value :int] #'demo/reset-counter!))
+(moc/defqobject DslRepeat (property value :int)
+  (slot resetValue [value :int] #'demo/reset-counter!))
+
+(defn press! [self e] (qt/set! self :presses (inc (qt/get self :presses))) (qt/assoc-state! self :at [(:x e) (:y e)]) true)
+(defn pad-hint [_] {:width 150 :height 60})
+
+;; :moc backend for one class: a QWidget base, curated virtual overrides
+;; (shared with defwidget) and new properties and signals (experiment E4).
+(moc/defqobject DslPad
+  (extends :QWidget)
+  (override :size-hint #'pad-hint)
+  (override :mouse-press-event #'press!)
+  (property presses :int {:notify pressed})
+  (signal tapped [x :int]))
+
+(cpp/raw "namespace jqt_qobject_test {
+inline void press(long long id, double x, double y) {
+  QMouseEvent e{ QEvent::MouseButtonPress, QPointF{ x, y }, QPointF{ x, y }, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier };
+  QCoreApplication::sendEvent(jqt::object(id), &e); } }")
+
+(defn rejects? [f]
+  (try (f) false
+       (catch cpp/jank.runtime.object_ref _ true)
+       (catch cpp/std.exception _ true)))
+
+(defn validation-tests []
+  (doseq [forms ['((signal bad [x :unknown]))
+                 '((signal bad [x :int x :int]))
+                 '((signal bad [x]))
+                 '((slot bad [] identity))
+                 '((property value :int {:default "wrong"}))
+                 '((property value :int {:atom state}))
+                 '((property value :int {:notify changed}) (signal changed [x :string]))
+                 '((signal same []) (slot same [] #'receive!))
+                 '((whatever x []))]]
+    (assert (rejects? #(generator/source "test" 'Validation forms))))
+  (assert (rejects? #(generator/source "test" 'bad-name '())))
+  ;; Class shape: base and overrides.
+  (doseq [forms ['((extends :QLabel))                               ; unsupported base
+                 '((extends :QWidget) (extends :QWidget))          ; twice
+                 '((override :size-hint #'pad-hint))               ; needs a widget base
+                 '((extends :QWidget) (override :nope #'pad-hint)) ; unknown override
+                 '((extends :QWidget) (override :data #'pad-hint)) ; not a QWidget virtual
+                 '((extends :QWidget) (override :size-hint #'a) (override :size-hint #'b))
+                 '((extends :QAbstractListModel))]]                ; missing required overrides
+    (assert (rejects? #(generator/source "test" 'Shape forms)) (pr-str forms)))
+  (let [source (generator/source "test" 'Shaped '((extends :QWidget) (override :size-hint #'pad-hint)))]
+    (assert (str/includes? source "class Shaped final : public QWidget"))
+    (assert (str/includes? source "QSize sizeHint() const override"))
+    (assert (str/includes? source "register_generated<Shaped>")))
+  (let [source (generator/source "test" 'Valid
+                 '((property value :int) (slot advance [] #'handler)))]
+    (assert (str/includes? source "NOTIFY valueChanged"))
+    (assert (str/includes? source "\"test\", \"handler\"")))
+  ;; A no-argument NOTIFY signal is accepted, as in cljn-qt.dynamic.
+  (let [source (generator/source "test" 'NoArgNotify
+                 '((property value :int {:notify changed}) (signal changed [])))]
+    (assert (str/includes? source "emit changed(); }"))
+    (assert (str/includes? source "void changed();"))))
+
+(defn type-tests [c types payload pings]
+  (assert (= "hello" (qt/get types :title)))
+  (assert (= false (qt/get types :enabled)))
+  (assert (= 1.5 (qt/get types :ratio)))
+  (qt/set! types {:title "quote \" and λ" :enabled true :ratio 2.5})
+  (assert (= "quote \" and λ" (qt/get types :title)))
+  (qt/on! types :payload (fn [& args] (reset! payload (vec args))))
+  (moc/emit! types "payload(int,QString,bool,double)" 4 "hello λ" true 3.5)
+  (assert (= [4 "hello λ" true 3.5] @payload))
+  (moc/invoke! types "receive(int,QString,bool,double)" 5 "slot" false 6.5)
+  (assert (= [types [5 "slot" false 6.5]] @received))
+  (qt/on! types :ping #(swap! pings inc))
+  (moc/emit! types "ping()")
+  (assert (= 1 @pings))
+  (qt/off! types :ping)
+  (moc/emit! types "ping()")
+  (assert (= 1 @pings))
+  (assert (rejects? #(moc/invoke! c "missing()")))
+  (assert (rejects? #(moc/emit! c "advance()")))
+  (assert (rejects? #(moc/emit! c "changed(int)")))
+  (assert (rejects? #(moc/emit! c "changed(int)" "bad")))
+  (assert (rejects? #(moc/emit! c "changed(int)" 2147483648)))
+  nil)
+
+(defn -main [& _]
+  (validation-tests)
+  (let [passed (atom false)]
+    (qt/run!
+      (fn []
+        (let [window (demo/ui)
+              c @demo/counter
+              types (qt/make :DslTypes {} window)
+              repeated (qt/make :DslRepeat {} window)
+              changes (atom [])
+              payload (atom nil)
+              pings (atom 0)]
+          (let [pad (qt/make :DslPad {} window)
+                pressed (atom [])
+                taps (atom [])]
+            (assert (= {:width 150 :height 60} (qt/get pad :size-hint)))
+            (assert (contains? (:props (qt/describe pad)) :enabled))   ; a real QWidget
+            (qt/on! pad :pressed #(swap! pressed conj %))
+            (qt/on! pad :tapped #(swap! taps conj %))
+            (cpp/jqt_qobject_test.press pad (cpp/cast cpp/double 4) (cpp/cast cpp/double 5))
+            (assert (= 1 (qt/get pad :presses)))
+            (assert (= [1] @pressed))
+            (assert (= [4.0 5.0] (qt/state pad :at)))
+            (moc/emit! pad "tapped(int)" 3)
+            (assert (= [3] @taps)))
+          (moc/invoke! repeated "resetValue(int)" 9)
+          (assert (= 9 (qt/get repeated :value)))
+          ;; Keywords name methods and signals; overloads need signatures.
+          (moc/invoke! repeated :reset-value 4)
+          (assert (= 4 (qt/get repeated :value)))
+          (assert (rejects? #(moc/invoke! repeated :no-such-method)))
+          (assert (rejects? #(moc/invoke! repeated :destroyed)))   ; QObject::destroyed is overloaded
+          (assert (= "DslCounter" (:class (qt/info c))))
+          (assert (= :int (get-in (qt/describe c) [:props :value])))
+          (assert (contains? (:signals (qt/describe c)) :changed))
+          (qt/on! c :changed #(swap! changes conj %))
+          (demo/advance!)
+          (assert (= 1 (qt/get c :value)))
+          (qt/set! c :value 1)
+          (assert (= [1] @changes))
+          (qt/set-quiet! c :value 2)
+          (assert (= [1] @changes))
+          (moc/invoke! c "resetValue(int)" 7)
+          (assert (= [1 7] @changes))
+          (moc/emit! c "changed(int)" 42)
+          (assert (= 7 (qt/get c :value)))
+          (assert (= [1 7 42] @changes))
+          (let [old @#'demo/advance-counter!]
+            (try
+              (alter-var-root #'demo/advance-counter!
+                (fn [_] (fn [self] (qt/set! self :value 100))))
+              (demo/advance!)
+              (assert (= 100 (qt/get c :value)))
+              (finally (alter-var-root #'demo/advance-counter! (fn [_] old)))))
+          (type-tests c types payload pings)
+          (let [errors (atom []) old @#'demo/advance-counter! reporter @qt/on-error]
+            (try
+              (reset! qt/on-error (fn [e ctx] (swap! errors conj [(ex-message e) (:id ctx)])))
+              (alter-var-root #'demo/advance-counter!
+                (fn [_] (fn [_] (throw (ex-info "slot error" {})))))
+              (moc/invoke! c "advance()")
+              (assert (= [["slot error" c]] @errors))
+              (finally
+                (reset! qt/on-error reporter)
+                (alter-var-root #'demo/advance-counter! (fn [_] old)))))
+          (let [events-window (events/ui)]
+            (events/send!)
+            (assert (= "! Hello from a typed Qt signal" (qt/get @events/output :text)))
+            (qt/destroy! events-window))
+          (qt/destroy! window)
+          (qt/later! 0
+            (fn []
+              (assert (not (qt/alive? types)))
+              (assert (not (qt/alive? c)))
+              (reset! passed true)
+              (qt/stop!)))))
+      {:on-error :print})
+    (assert @passed)
+    (println "defqobject properties, signals, slots and live vars passed")))

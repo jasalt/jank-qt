@@ -6,7 +6,7 @@
 
 ## Decision
 
-Add a separate `jank-qt.dynamic` backend using Qt's **private**
+Add a separate `cljn-qt.dynamic` backend using Qt's **private**
 `QMetaObjectBuilder` API. A single native QObject subclass overrides
 `metaObject`, `qt_metacast` and `qt_metacall`. Each runtime class owns a built
 QMetaObject and method handler descriptions. Instances retain shared ownership

@@ -27,7 +27,7 @@ The raw examples (`moc-demo`, `dbus-monitor`) and moc-backed DSL examples
 ## Runtime definitions
 
 ```clojure
-(require '[jank-qt.dynamic :as d] '[jank-qt.core :as qt])
+(require '[cljn-qt.dynamic :as d] '[cljn-qt.core :as qt])
 
 (defn advance! [self] (qt/set! self :value (inc (qt/get self :value))))
 (defn scaled [self factor] (* factor (qt/get self :value)))

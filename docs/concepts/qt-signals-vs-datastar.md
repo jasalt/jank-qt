@@ -25,7 +25,7 @@ QLineEdit::textChanged(QString)   ≈  input.addEventListener("input", …)
 - **connect(sender, signal, receiver, slot)**: like `addEventListener`. You
   wire it by hand. Nothing is tracked for you.
 
-jank-qt (this project) shows the raw model:
+cljn-qt (this project) shows the raw model:
 
 ```clojure
 (on! btn :clicked (fn [] ...))     ; connect a handler
@@ -77,7 +77,7 @@ effects.
 | Effect | `data-effect`, a component re-render | A slot connected to the change signals |
 | User input | `data-on-click` | Widget signals: `clicked`, `textChanged`, … |
 | Skip if unchanged | `not=` check in ratom | By convention setters do `if (m_x == x) return;` before `emit` |
-| Silent write | (rarely needed) | `QSignalBlocker` (jank-qt's `set-quiet!`) |
+| Silent write | (rarely needed) | `QSignalBlocker` (cljn-qt's `set-quiet!`) |
 | Cleanup | Dispose effect, owner scope (glimmer's `watch-scope`) | Connections disconnect automatically when either QObject is destroyed |
 | Scheduling | Batching, microtasks | Connection type: `Direct` (synchronous) or `Queued` (through the event loop, also used to cross threads) |
 
@@ -129,8 +129,8 @@ Within that loop, Qt signals appear only at the edges:
 
 Everything reactive lives in `glimmer.ratom`, which knows nothing about Qt.
 
-jank-qt's kernel stays at the raw Qt level. Its declarative layer,
-[`jank-qt.ui`](../qt-api/ui.md), re-renders a view when watched atoms change
+cljn-qt's kernel stays at the raw Qt level. Its declarative layer,
+[`cljn-qt.ui`](../qt-api/ui.md), re-renders a view when watched atoms change
 but has no dependency tracking. A reactive library such as signaali could sit
 on top of the kernel with a small bridge:
 

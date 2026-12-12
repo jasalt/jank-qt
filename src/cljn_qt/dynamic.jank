@@ -1,0 +1,257 @@
+(ns cljn-qt.dynamic
+  "Experimental runtime QObject classes using Qt's private meta-object builder.
+   No moc process or per-class C++ generation. Each class version is immutable."
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.convert :as c]
+            [clojure.string :as str])
+  (:include "cljn_qt/dynamic.hpp"))
+
+(def types {:int "int" :double "double" :bool "bool" :string "QString"
+            :variant "QVariant" :list "QVariantList" :map "QVariantMap" :object "QObject*"})
+(def ^:private defaults {:int 0 :double 0.0 :bool false :string ""
+                         :variant nil :list [] :map {} :object nil})
+
+;; logical name -> {:spec normalized-spec :class "NativeName" :version n}
+(defonce ^:private classes (atom {}))
+;; native name -> {:extends native-or-nil :handlers {signature handler-symbol}}
+;; Effective (inherited + own + overridden) handlers, for super.
+(defonce ^:private natives (atom {}))
+
+(defn- fail! [message data] (throw (ex-info (str "dynamic: " message) data)))
+
+(defn- identifier! [s]
+  (when-not (and (string? s) (re-matches #"[A-Za-z][A-Za-z0-9_]*" s))
+    (fail! "expected native identifier string" {:name s}))
+  s)
+
+(defn- handler-name
+  "Vars and fully-qualified symbols. Resolved again on every native call."
+  [h]
+  (cond
+    (var? h) (symbol (subs (str h) 2))
+    (and (symbol? h) (namespace h)) h
+    :else (fail! "handler must be a var or fully qualified symbol" {:handler h})))
+
+(defn- params! [m]
+  (let [ps (get m :params [])]
+    (when-not (and (vector? ps) (<= (count ps) 10) (every? types ps))
+      (fail! (str "params must be a vector of up to 10 of " (sort (keys types))) {:method m}))
+    ps))
+
+(defn- signature [n ps] (str n "(" (str/join "," (map types ps)) ")"))
+
+(defn- keys! [m allowed]
+  (when-not (and (map? m) (every? allowed (keys m)))
+    (fail! (str "unknown keys; allowed " (sort allowed)) {:value m})))
+
+(defn- normalize
+  "Validate a spec and return the canonical shape used for comparison."
+  [spec]
+  (keys! spec #{:extends :signals :slots :methods :properties :overrides})
+  (doseq [k [:signals :slots :methods :properties :overrides]]
+    (when-not (vector? (get spec k [])) (fail! (str k " must be a vector") {:spec spec})))
+  (let [signal-specs (mapv (fn [m] (keys! m #{:name :params})
+                             {:name (identifier! (:name m)) :params (params! m)})
+                           (get spec :signals []))
+        callable (fn [kind]
+                   (fn [m]
+                     (keys! m #{:name :params :handler :result})
+                     (let [result (get m :result :void)]
+                       (when-not (or (= :void result) (types result))
+                         (fail! "result must be :void or a supported type" {:method m}))
+                       {:kind kind :name (identifier! (:name m)) :params (params! m)
+                        :result result :handler (handler-name (:handler m))})))
+        method-specs (into (mapv (callable :slot) (get spec :slots []))
+                           (map (callable :method)) (get spec :methods []))
+        override-specs (mapv (fn [m]
+                               (keys! m #{:name :params :handler})
+                               {:name (identifier! (:name m)) :params (params! m)
+                                :handler (handler-name (:handler m))})
+                             (get spec :overrides []))
+        prop-specs (mapv (fn [p]
+                           (keys! p #{:name :type :default :notify})
+                           (let [t (:type p) v (get p :default (defaults t))]
+                             (when-not (types t) (fail! "unsupported property type" {:property p}))
+                             (when-not (case t
+                                         :int (and (integer? v) (<= -2147483648 v 2147483647))
+                                         :double (number? v) :bool (boolean? v) :string (string? v)
+                                         :variant true
+                                         :list (and (coll? v) (not (map? v)))
+                                         :map (map? v)
+                                         ;; object defaults would outlive or dangle; always null.
+                                         :object (nil? v))
+                               (fail! "invalid property default" {:property p}))
+                             {:name (identifier! (:name p)) :type t :default v
+                              :notify (identifier! (get p :notify (str (:name p) "Changed")))}))
+                         (get spec :properties []))
+        ;; Generated NOTIFY signals; explicit ones may be reused if compatible.
+        signal-specs (reduce (fn [ss p]
+                               (if-let [s (first (filter #(= (:notify p) (:name %)) ss))]
+                                 (do (when-not (contains? #{[] [(:type p)]} (:params s))
+                                       (fail! "NOTIFY signal must take no args or the property type"
+                                              {:property (:name p)}))
+                                     ss)
+                                 (conj ss {:name (:notify p) :params [(:type p)]})))
+                             signal-specs prop-specs)
+        names (concat (map :name signal-specs) (map :name method-specs) (map :name prop-specs))]
+    (when-not (= (count names) (count (distinct names)))
+      (fail! "duplicate names; overloads are unsupported" {:names names}))
+    (let [sigs (map #(signature (:name %) (:params %)) override-specs)]
+      (when-not (= (count sigs) (count (distinct sigs)))
+        (fail! "duplicate overrides" {:overrides sigs})))
+    {:extends (:extends spec) :signals signal-specs :methods method-specs
+     :properties prop-specs :overrides override-specs}))
+
+(defn- base-native
+  "Native class name of :extends (logical name or class keyword), or nil."
+  [extends]
+  (cond
+    (nil? extends) nil
+    (keyword? extends) (let [n (name extends)]
+                         (when-not (contains? @natives n)
+                           (fail! "base is not a runtime class" {:extends extends}))
+                         n)
+    (string? extends) (or (:class (get @classes extends))
+                          (fail! "unknown runtime base class" {:extends extends}))
+    :else (fail! ":extends must be a runtime class name or keyword" {:extends extends})))
+
+(defn- build! [native shape]
+  (cpp/jqt_dynamic.begin native (or (:extends shape) ""))
+  (let [complete? (atom false)]
+    (try
+      ;; Qt requires signals to be the first methods. Local signal index ==
+      ;; local method index, used for NOTIFY wiring and activation.
+      (let [indexes (into {} (for [s (:signals shape)]
+                               [(:name s) (cpp/jqt_dynamic.add_signal native (signature (:name s) (:params s)))]))]
+        (doseq [m (:methods shape)]
+          (cpp/jqt_dynamic.add_method native (signature (:name m) (:params m))
+                                      (get types (:result m) "void")
+                                      (namespace (:handler m)) (name (:handler m))
+                                      (= :slot (:kind m))))
+        (doseq [p (:properties shape)
+                :let [n (:name p) s (cpp/cast cpp/int (get indexes (:notify p))) v (:default p)]]
+          (case (:type p)
+            :int (cpp/jqt_dynamic.prop_int native n s (cpp/cast cpp/long v))
+            :double (cpp/jqt_dynamic.prop_double native n s (cpp/cast cpp/double (double v)))
+            :bool (cpp/jqt_dynamic.prop_bool native n s v)
+            :string (cpp/jqt_dynamic.prop_string native n s v)
+            (cpp/jqt_dynamic.prop_value native n (get types (:type p)) s v)))
+        (doseq [m (:overrides shape)]
+          (cpp/jqt_dynamic.override_method native (signature (:name m) (:params m))
+                                           (namespace (:handler m)) (name (:handler m)))))
+      (cpp/jqt_dynamic.finish native)
+      (swap! natives assoc native
+             {:extends (:extends shape)
+              :handlers (merge (get-in @natives [(:extends shape) :handlers])
+                               (into {} (for [m (concat (:methods shape) (:overrides shape))]
+                                          [(signature (:name m) (:params m)) (:handler m)])))})
+      (reset! complete? true)
+      (finally (when-not @complete? (cpp/jqt_dynamic.abort native))))))
+
+(defn define!
+  "Register a runtime QObject class and return its class keyword for qt/make.
+
+   (define! \"Counter\"
+     {:properties [{:name \"value\" :type :int :default 0}] ; NOTIFY valueChanged
+      :signals [{:name \"reached\" :params [:int]}]
+      :slots [{:name \"advance\" :handler #'advance!}]
+      :methods [{:name \"scaled\" :params [:int] :result :int :handler #'scaled}]})
+
+   Handlers are vars or fully-qualified symbols, called with the object handle
+   and arguments. Identical repeats return the current class. A changed shape
+   throws unless opts has {:on-change :version}: then a new immutable class
+   version (e.g. :Counter_2) is created and returned. Existing instances keep
+   their old metadata; use the returned keyword (or class-of) for new ones."
+  ([logical spec] (define! logical spec {}))
+  ([logical spec opts]
+   (identifier! logical)
+   (keys! opts #{:on-change})
+   (when (str/starts-with? logical "Q")
+     (fail! "Q-prefixed names are reserved for native Qt classes" {:class logical}))
+   (let [normalized (normalize spec)]
+     (qt/gui
+       #(let [current (get @classes logical)
+              ;; Resolve the base now: a new base version is a shape change.
+              shape (assoc normalized :extends (base-native (:extends normalized)))]
+          (cond
+            (= shape (:spec current)) (keyword (:class current))
+            (and current (not= :version (:on-change opts)))
+            (fail! "shape changed; pass {:on-change :version} or restart"
+                   {:class logical :current (:class current)})
+            :else
+            (let [version (inc (get current :version 0))
+                  native (if (= 1 version) logical (str logical "_" version))]
+              (when (cpp/jqt_dynamic.exists native)
+                (fail! "native class name already in use" {:class native}))
+              (build! native shape)
+              (swap! classes assoc logical {:spec shape :class native :version version})
+              (keyword native))))))))
+
+(defn class-of
+  "Current class keyword for a logical runtime class name, or nil."
+  [logical]
+  (some-> (get @classes logical) :class keyword))
+
+(defn superclass
+  "Runtime base class keyword of a runtime class keyword, or nil for QObject."
+  [cls]
+  (some-> (get-in @natives [(name cls) :extends]) keyword))
+
+(defn instance-of?
+  "True when live object id is an instance of class keyword cls or a subclass.
+   Works for runtime and native Qt classes (e.g. :QWidget)."
+  [id cls]
+  (qt/gui #(boolean (cpp/jqt_dynamic.inherits (cpp/cast cpp/long id) (name cls)))))
+
+(defn- method-signature
+  "Exact signature for a signature string, or for a keyword naming a method
+   (:advance, :scaled-by -> \"scaledBy(...)\"), resolved on id's class."
+  [id m]
+  (if (keyword? m)
+    (qt/gui #(cpp/jqt_qobject.signature_of (cpp/cast cpp/long id) (c/qt-name m)))
+    m))
+
+(defn super
+  "The base class implementation of a slot/method as a function of
+   (self & args), like PySide's super().method(...). cls is the class keyword
+   whose base to search (usually the class the calling handler belongs to);
+   m is a method keyword (:advance) or an exact signature (\"advance()\").
+   Resolved on every call."
+  [cls m]
+  (let [base (get-in @natives [(name cls) :extends])
+        handlers (when base (get-in @natives [base :handlers]))
+        signature (if (keyword? m)
+                    (let [n (str (c/qt-name m) "(")
+                          found (filter #(str/starts-with? % n) (keys handlers))]
+                      (when (< 1 (count found))
+                        (fail! "overloaded; pass the exact signature" {:class cls :method m :found (vec found)}))
+                      (first found))
+                    m)
+        h (get handlers signature)]
+    (when-not h
+      (fail! "no inherited implementation" {:class cls :method m}))
+    (fn [self & args]
+      (let [v (find-var h)]
+        (when-not v (fail! "handler var missing" {:var h :id self}))
+        (apply v self args)))))
+
+(defn dispatch-slot! [ns-name var-name self args]
+  (let [s (symbol ns-name var-name) v (find-var s)]
+    (when-not v (fail! "handler var missing" {:var s :id self}))
+    (apply v self args)))
+
+(defn invoke!
+  "Call a method on the GUI thread: (invoke! o :scaled 10) or, for an
+   overloaded native method, by exact signature (invoke! o \"scaled(int)\" 10).
+   Returns the converted result for typed methods, otherwise nil."
+  [id m & args]
+  (let [signature (method-signature id m)]
+    (qt/gui #(cpp/jqt_qobject.call (cpp/cast cpp/long id) signature (vec args) false true))))
+
+(defn emit!
+  "Emit a signal by keyword (:reached) or exact signature. Does not update
+   properties."
+  [id m & args]
+  (let [signature (method-signature id m)]
+    (qt/gui #(cpp/jqt_qobject.invoke (cpp/cast cpp/long id) signature (vec args) true)))
+  nil)

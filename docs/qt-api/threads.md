@@ -2,12 +2,12 @@
 
 ## Summary
 
-jank-qt uses a **single-owner model**. The GUI thread owns every Qt object,
+cljn-qt uses a **single-owner model**. The GUI thread owns every Qt object,
 every handler and all UI state (including atoms watched by `ui/mount!`). Other threads
 compute plain immutable values and hand results back with `later!` or `gui`.
 
 This follows Qt's rules and fits what jank supports today. The kernel needs no
-new threading machinery for it. [`jank-qt.task`](#jank-qttask) packages the
+new threading machinery for it. [`cljn-qt.task`](#cljn-qttask) packages the
 pattern: background work whose callbacks run on the GUI thread.
 
 References:
@@ -29,12 +29,12 @@ References:
   the default `AutoConnection` behaves as a queued connection, delivered by
   the receiver's event loop.
 
-## What jank-qt does today
+## What cljn-qt does today
 
 - Every public operation may be called from any thread. Off the GUI thread,
   the call is queued with `jqt::post` and the caller waits for the result, up
   to `*gui-timeout-ms*` (default 5000 ms). On timeout the caller gets
-  `"jank-qt: GUI thread busy"`.
+  `"cljn-qt: GUI thread busy"`.
 - `(gui f)` runs `f` on the GUI thread and returns its result.
   `(later! f)` and `(later! delay-ms f)` queue `f` without waiting.
 - Signal handlers and `later!` jobs run synchronously on the GUI thread.
@@ -52,7 +52,7 @@ Lifecycle rules (see [core](core.md#lifecycle-and-nrepl) for details):
 | On the GUI thread | Runs inline |
 | Event loop started | Queues and waits |
 | No application exists | Runs inline |
-| Application exists but loop stopped | Throws `"jank-qt: GUI event loop is stopped"` |
+| Application exists but loop stopped | Throws `"cljn-qt: GUI event loop is stopped"` |
 
 ## jank concurrency status
 
@@ -72,7 +72,7 @@ Measured on 2026-12-08 against the live `dev dbus-monitor` nREPL (JIT):
 Consequences:
 
 - Cancellation must be cooperative, using a flag the task checks.
-- Never use timed `deref`. jank-qt's internal `await` polls `realized?`
+- Never use timed `deref`. cljn-qt's internal `await` polls `realized?`
   instead.
 - Build parallel maps from plain `future`s.
 - Check numeric results of parallel work for overflow. This is upstream
@@ -81,7 +81,7 @@ Consequences:
   two of them compute in `i32`. Larger literals are 64-bit and wrap at the
   64-bit limit instead of throwing. `+'` promotes correctly:
   `(+' 2147483647 1)` returns `2147483648`. Also reproduced with a plain
-  `jank run-main` script without Qt, so it is not jank-qt specific.
+  `jank run-main` script without Qt, so it is not cljn-qt specific.
 
 ## Rules for application code
 
@@ -114,7 +114,7 @@ Pattern available today:
 
 ## Qt threading technologies
 
-| Qt technology | Use from jank-qt |
+| Qt technology | Use from cljn-qt |
 |---|---|
 | Queued signal/slot delivery, `postEvent` | Already used, through `jqt::post` |
 | `QThread` with a worker `QObject` (`moveToThread`) | Not needed. A `future` loop plus `later!` gives the same result |
@@ -141,9 +141,9 @@ Before allowing this, test it in a **throwaway process**: run jank code on
 `QThreadPool::globalInstance()` threads while forcing heavy allocation and
 GC. Never run this test in a live application.
 
-## `jank-qt.task`
+## `cljn-qt.task`
 
-`(require '[jank-qt.task :as task])`. Plain jank on top of `future` and
+`(require '[cljn-qt.task :as task])`. Plain jank on top of `future` and
 `later!`; no kernel changes.
 
 ### `start!`: background work, results on the GUI thread
@@ -214,7 +214,7 @@ has stopped.
 (task/cancel! w)
 ```
 
-This is the jank-qt version of Qt's "worker QObject in its own QThread"
+This is the cljn-qt version of Qt's "worker QObject in its own QThread"
 pattern, without per-thread event loops. Values emitted since the last
 delivery arrive as one vector, in order, and only one delivery is queued at a
 time. When `:max-buffered` values are waiting, `emit!` blocks until the GUI

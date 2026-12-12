@@ -1,6 +1,6 @@
 # PySide parity: gaps in the moc-free runtime backend
 
-Status of `jank-qt.dynamic` (see [guide](qt-api/dynamic.md),
+Status of `cljn-qt.dynamic` (see [guide](qt-api/dynamic.md),
 [ADR](adr/2026-12-09-runtime-metaobject-prototype.md)) against typical
 PySide application patterns. Ordered by how often a gap blocks real apps.
 
@@ -15,7 +15,7 @@ For where jank can go beyond PySide, see the
 | 4 | Per-object jank state | cheap | done (`qt/state`) |
 | 5 | Model base classes (QAbstractListModel) | per-class native wrapper | list model on `defwidget`; [guide](qt-api/model.md) |
 | 6 | Widget base classes, paintEvent | per-class native wrapper | curated `defwidget` overrides; [guide](qt-api/widget.md) |
-| 7 | Threads / queued delivery | needs design | background work done ([`jank-qt.task`](qt-api/threads.md#jank-qttask)); runtime classes across threads open |
+| 7 | Threads / queued delivery | needs design | background work done ([`cljn-qt.task`](qt-api/threads.md#cljn-qttask)); runtime classes across threads open |
 | 8 | QML registration | hard, separate track | open |
 | 9 | Runtime class inheritance | moderate | done (`:extends`, `:overrides`, `super`) |
 | 10 | Non-slot Qt API coverage | via `cpp/` interop | done (`native/with`); [guide](qt-api/native.md) |
@@ -84,7 +84,7 @@ handles. Applies to all objects, not just runtime classes.
 Worker QObjects moved to threads and queued signals back to the GUI are
 common. Here delivery is direct, calls marshal synchronously to the GUI
 thread, and runtime classes are not metatype-registered. **Done:**
-[`jank-qt.task`](qt-api/threads.md#jank-qttask) covers the worker pattern
+[`cljn-qt.task`](qt-api/threads.md#cljn-qttask) covers the worker pattern
 (`start!`, `latest`, `worker`, `pmapv`) with `future`s and results delivered
 on the GUI thread. Still open: queued delivery of runtime-class signals
 across threads and handler thread affinity.
@@ -108,7 +108,7 @@ virtuals still need item 1's wrappers. See the
 
 PySide exposes the entire API. Reflection reaches only properties, signals and
 invokables (QPainter, `QLayout::addWidget`, … are not reachable). **Done:**
-`jank-qt.native/with` binds an object id to a checked, typed C++ pointer for
+`cljn-qt.native/with` binds an object id to a checked, typed C++ pointer for
 one body, on the GUI thread. The body then calls any public method through
 jank's `cpp/` interop. `defnative` adds classes beyond the built-in set. Still
 missing: per-class jank wrappers, which PySide's generated bindings provide.
@@ -122,8 +122,8 @@ matched builds. Accepted cost of the experiment; moc remains the fallback.
 
 ## Demo
 
-`examples/jank_qt/pyside_style_demo.jank` (`./dev pyside-style-demo`) uses
-items 1–4 together; `test/jank_qt/pyside_style_test.jank` drives it with real
+`examples/cljn_qt/pyside_style_demo.jank` (`./dev pyside-style-demo`) uses
+items 1–4 together; `test/cljn_qt/pyside_style_test.jank` drives it with real
 mouse and key events. It also uses the native paint widget (item 6) to draw
 saved strokes in blue and the in-progress stroke in orange. Its test renders
 the widget to an image and checks pixels.

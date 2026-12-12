@@ -10,7 +10,7 @@ require ordered begin/end notifications, rather than ordinary properties.
 
 ## Decision
 
-Provide a separate `jank-qt.model` namespace and one public-API native
+Provide a separate `cljn-qt.model` namespace and one public-API native
 QAbstractListModel subclass. Forward rowCount, data, setData, flags and
 roleNames to jank dispatch functions. Keep per-instance handlers in object
 state, resolve vars at call time, and retain no jank references in Qt.
