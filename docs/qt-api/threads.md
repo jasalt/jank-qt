@@ -3,7 +3,7 @@
 ## Summary
 
 jank-qt uses a **single-owner model**. The GUI thread owns every Qt object,
-every handler and (in a future reactive layer) all UI state. Other threads
+every handler and all UI state (including atoms watched by `ui/mount!`). Other threads
 compute plain immutable values and hand results back with `later!` or `gui`.
 
 This follows Qt's rules and fits what jank supports today. The kernel needs no
@@ -45,7 +45,7 @@ References:
   thread ownership for you, so a handle may be passed between threads.
   Qt object pointers must never leave the GUI thread.
 
-Lifecycle rules (see the README for details):
+Lifecycle rules (see [core](core.md#lifecycle-and-nrepl) for details):
 
 | Situation | `gui` behaviour |
 |---|---|

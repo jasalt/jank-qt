@@ -1,8 +1,8 @@
 # Using Qt moc directly from jank
 
 This guide describes the retained **raw C++** API and reference demos. For the
-new declaration DSL, see [defqobject](defqobject.md). Both use the same moc
-pipeline; neither is the planned moc-free/PySide-style prototype.
+declaration DSL, see [defqobject](defqobject.md). Both use the same moc
+pipeline. For classes defined without moc, see [runtime classes](dynamic.md).
 
 ## Result
 

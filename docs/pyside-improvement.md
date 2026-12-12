@@ -276,7 +276,7 @@ not "any public class": each base needs its curated override entries.
 ## Phase 4: tasks and asynchronous resources
 
 **Done:** [`jank-qt.task`](qt-api/threads.md#jank-qttask) (`start!`, `latest`/`run!`,
-`worker`, `pmapv`), tested by `task-test`. Planned scope:
+`worker`, `pmapv`), tested by `task-test`. Scope:
 - background work whose results are delivered on the GUI thread;
 - cooperative cancellation and progress;
 - "latest result wins" resources for searches and loads;
@@ -285,8 +285,8 @@ not "any public class": each base needs its curated override entries.
 - errors with `:phase :task` (0.3);
 - disposal tied to an owner object's destruction.
 
-**Done when:** the threads guide's proposal tests pass, a flood test stays
-bounded, and cancelling a task delivers no further callbacks.
+`task-test` covers a bounded flood and checks that a cancelled task delivers
+no further callbacks.
 
 ## Phase 5: declarative UI and Clojure conveniences
 

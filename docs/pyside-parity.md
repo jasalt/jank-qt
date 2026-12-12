@@ -15,7 +15,7 @@ For where jank can go beyond PySide, see the
 | 4 | Per-object jank state | cheap | done (`qt/state`) |
 | 5 | Model base classes (QAbstractListModel) | per-class native wrapper | list model on `defwidget`; [guide](qt-api/model.md) |
 | 6 | Widget base classes, paintEvent | per-class native wrapper | curated `defwidget` overrides; [guide](qt-api/widget.md) |
-| 7 | Threads / queued delivery | needs design | open |
+| 7 | Threads / queued delivery | needs design | background work done ([`jank-qt.task`](qt-api/threads.md#jank-qttask)); runtime classes across threads open |
 | 8 | QML registration | hard, separate track | open |
 | 9 | Runtime class inheritance | moderate | done (`:extends`, `:overrides`, `super`) |
 | 10 | Non-slot Qt API coverage | via `cpp/` interop | done (`native/with`); [guide](qt-api/native.md) |
@@ -81,8 +81,11 @@ handles. Applies to all objects, not just runtime classes.
 
 Worker QObjects moved to threads and queued signals back to the GUI are
 common. Here delivery is direct, calls marshal synchronously to the GUI
-thread, and runtime classes are not metatype-registered. Needs explicit
-design for queued primitive/QVariant delivery and handler thread affinity.
+thread, and runtime classes are not metatype-registered. **Done:**
+[`jank-qt.task`](qt-api/threads.md#jank-qttask) covers the worker pattern
+(`start!`, `latest`, `worker`, `pmapv`) with `future`s and results delivered
+on the GUI thread. Still open: queued delivery of runtime-class signals
+across threads and handler thread affinity.
 
 ## 6. QML
 
@@ -130,16 +133,7 @@ the widget to an image and checks pixels.
 | Value types | `strokes` (`:list`), `stats` (`:map`), `tool` (`:object`, nulled when the button dies); `summary` takes a list and returns a map |
 | Object state | in-progress stroke and undo history, PySide's `self.current`/`self.undone` |
 
-## Recommended order
+## Remaining
 
-1. Multiple handlers per signal.
-2. Event-filter hooks.
-3. QVariant/list/map/QObject* types.
-4. Per-object jank state.
-5. List model wrapper base class.
-6. Widget base class with paint events.
-7. Threads.
-8. QML.
-
-Items 1–4 are small and unlock the most common patterns; 5–6 need deliberate
-native wrapper design.
+Items 1–6 and 9–10 are done. Open: runtime classes across threads (7), QML
+(8), table/tree model bases and per-class jank wrappers for non-slot API.

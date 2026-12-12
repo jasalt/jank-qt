@@ -5,7 +5,7 @@ Copyright (c) 2025 glimmer-qt contributors
 
 Portions of the C++ Qt bridge, reflection, signal receiver, build scripts, and
 jank conversion/lifecycle patterns are adapted from glimmer-qt:
-https://github.com/jasalt/glimmer-qt
+https://github.com/jasalt/jankyard/tree/master/glimmer-qt
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

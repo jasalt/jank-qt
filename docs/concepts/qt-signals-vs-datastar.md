@@ -103,7 +103,7 @@ Widgets gives you the event half and leaves dependency tracking to you.
    guard in setters and `QSignalBlocker`.
 5. **Threads.** Datastar has one thread. Qt signals can cross threads through
    queued connections. Widgets must be touched only on the GUI thread (see
-   [threads.md](../threads.md)).
+   [threads.md](../qt-api/threads.md)).
 
 ## 5. How the pieces fit in this workspace
 
@@ -129,9 +129,10 @@ Within that loop, Qt signals appear only at the edges:
 
 Everything reactive lives in `glimmer.ratom`, which knows nothing about Qt.
 
-jank-qt, by contrast, stays at the raw Qt level (its README: "deliberately has
-no reactive/declarative UI layer"). A reactive library such as signaali could
-sit on top of it with a small bridge:
+jank-qt's kernel stays at the raw Qt level. Its declarative layer,
+[`jank-qt.ui`](../qt-api/ui.md), re-renders a view when watched atoms change
+but has no dependency tracking. A reactive library such as signaali could sit
+on top of the kernel with a small bridge:
 
 ```clojure
 ;; Qt → reactive: a widget signal writes the state

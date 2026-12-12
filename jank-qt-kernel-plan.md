@@ -1,5 +1,10 @@
 # Implementation plan: `jank-qt`, a minimal and REPL-friendly Qt kernel for jank
 
+> **Historical.** The original implementation plan for the kernel, kept for
+> reference. Several non-goals below (declarative UI, custom painting, event
+> filters) have since been built; see the [README](README.md) for the current
+> state.
+
 **For:** a coding agent working in a jankyard checkout (`jasalt/jankyard`), creating a new sibling directory `jank-qt/`.
 **Scope:** step 1 of the previous design (the generic C++ kernel), plus the thin jank data API needed to use it from a REPL. Out of scope here: the reactive core, declarative `ui/mount!`, and a glimmer backend. Those later layers will build on this one.
 **Sources to reuse (MIT, keep attribution):** `glimmer-qt/src/glimmer_qt/bridge.hpp`, `reflect.hpp`, `reflect.jank`, `widget.jank` (`dispatch!`, `forget!`, `qobject-cast`), `build.sh` (the Qt flags and the Nix workaround), and `test/glimmer_qt/smoke_test.jank` (as the harness pattern).
