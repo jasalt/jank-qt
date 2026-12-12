@@ -33,12 +33,12 @@ ClojureNative keeps supporting during its
 
 Requires Linux x86-64 (tested on Fedora 44, Qt 6.11.2). The recommended setup
 uses [devenv](https://devenv.sh) with a
-[jank](https://github.com/jank-lang/jank) checkout next to this one. It
-provides jank, Qt 6, a C++ toolchain and `pkg-config` from one pinned nixpkgs
-revision.
+[ClojureNative](https://github.com/clojurenative/clojurenative) checkout next
+to this one (`../clojurenative`). It provides jank, Qt 6, a C++ toolchain and
+`pkg-config` from one pinned nixpkgs revision.
 
 ```sh
-git clone --recurse-submodules https://github.com/jank-lang/jank.git
+git clone --recurse-submodules https://github.com/clojurenative/clojurenative.git
 git clone https://github.com/jasalt/cljn-qt.git
 cd cljn-qt
 devenv shell -- dev        # first run builds jank

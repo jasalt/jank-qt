@@ -1,10 +1,11 @@
 # Using cljn-qt from another project
 
 cljn-qt has no package; projects load it from source. Put this repository,
-jank and your project side by side:
+[ClojureNative](https://github.com/clojurenative/clojurenative) and your
+project side by side:
 
 ```sh
-git clone --recurse-submodules https://github.com/jank-lang/jank.git
+git clone --recurse-submodules https://github.com/clojurenative/clojurenative.git
 git clone https://github.com/jasalt/cljn-qt.git
 mkdir my-app && cd my-app
 ```
@@ -19,12 +20,12 @@ scripts:
 `devenv.yaml`:
 
 ```yaml
-# Same nixpkgs revision as ../jank/flake.lock; update both together.
+# Same nixpkgs revision as ../clojurenative/flake.lock; update both together.
 inputs:
   nixpkgs:
     url: github:NixOS/nixpkgs/02f5696b0e6097e589076d886b317b83ff0437d7
   jank:
-    url: git+file:../jank
+    url: git+file:../clojurenative
 ```
 
 `devenv.nix`:
