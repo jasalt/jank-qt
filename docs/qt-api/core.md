@@ -51,7 +51,7 @@ Read-only properties (`describe` reports them as `:read-only`) read with the sam
 
 ## Threading and REPL rules
 
-All public Qt operations are safe from any thread. Calls from outside the GUI thread are queued and waited on, up to `*gui-timeout-ms*` (default 5000). Handlers and `later!` jobs run on the GUI thread. Do long work in a `future`, then update widgets with normal API calls or `later!`; a busy GUI thread causes callers to receive a `"GUI thread busy"` exception. `jank-qt.task` runs background work with progress, cancellation and results delivered on the GUI thread. See [threads.md](threads.md).
+Object operations (`make`, `get`, `set!`, `on!`, `gui`, …) may be called from any thread while the event loop runs: calls from outside the GUI thread are queued and waited on, up to `*gui-timeout-ms*` (default 5000). Before an application exists they run inline; once the loop has stopped, calls from other threads throw `"jank-qt: GUI event loop is stopped"`. Lifecycle functions have their own thread rules (see [below](#lifecycle-and-nrepl)): `run!` must be called on the application thread. Handlers and `later!` jobs run on the GUI thread. Do long work in a `future`, then update widgets with normal API calls or `later!`; a busy GUI thread causes callers to receive a `"GUI thread busy"` exception. `jank-qt.task` runs background work with progress, cancellation and results delivered on the GUI thread. See [threads.md](threads.md).
 
 Re-evaluating `on!` replaces that signal's handler (or the handler under the same key). Pass a var (`#'on-click`) when redefinition should take effect immediately. Use `defonce` for windows you do not want to recreate on every evaluation.
 

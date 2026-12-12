@@ -2,9 +2,10 @@
 
 Qt 6 Widgets for [jank](https://jank-lang.org), built for the REPL. Objects
 are integer handles, properties and signals are kebab-case keywords, values
-are plain data, handlers can be replaced, and every call is safe from any
-thread. Optional layers on top add declarative UI, custom painting, list
-models, class definitions and typed C++ access.
+are plain data, handlers can be replaced, and object calls made from other
+threads run on the GUI thread while its event loop runs. Optional layers on
+top add declarative UI, custom painting, list models, class definitions and
+typed C++ access.
 
 The repository is [jasalt/cljn-qt](https://github.com/jasalt/cljn-qt); the
 library's namespaces are `jank-qt.*`.
